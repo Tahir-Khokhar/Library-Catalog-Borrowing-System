@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Reservations (staff){% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Reservations</h1>
+  <div class="page-actions">
+    <form method="post" action="{% url 'reservations-expire' %}" class="inline-form">
+      {% csrf_token %}<button type="submit" class="btn btn-ghost">Run expiry now</button>
+    </form>
+  </div>
+</div>
+
+<form class="toolbar" method="get" action="{% url 'reservations-staff' %}">
+  <select name="status" aria-label="Filter by status">
+    <option value="">All statuses</option>
+    {% for value, label in statuses %}
+      <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'reservations-staff' %}">Clear</a>
+</form>
+
+{% if reservations %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Title</th><th>Member</th><th>Placed</th><th>Status</th><th>Position</th><th></th></tr></thead>
+    <tbody>
+      {% for reservation in reservations %}
+      <tr>
+        <td><a href="{% url 'book-detail' reservation.book.pk %}">{{ reservation.book.title }}</a></td>
+        <td>{{ reservation.member.display_name }} <code>{{ reservation.member.card_number }}</code></td>
+        <td>{{ reservation.created_at|date:"Y-m-d H:i" }}</td>
+        <td><span class="badge badge-{{ reservation.status }}">{{ reservation.get_status_display }}</span></td>
+        <td>{% if reservation.status == 'waiting' %}#{{ reservation.queue_position }}{% else %}—{% endif %}</td>
+        <td>
+          {% if reservation.is_active %}
+          <form method="post" action="{% url 'reservation-cancel' reservation.pk %}" class="inline-form">
+            {% csrf_token %}<button type="submit" class="btn btn-ghost btn-sm">Cancel</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>No reservations found.</p></div>
+{% endif %}
+{% endblock %}

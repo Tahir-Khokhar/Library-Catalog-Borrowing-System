@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Fine #{{ fine.pk }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Fine #{{ fine.pk }} — {{ fine.amount }}</h1>
+  <span class="badge badge-{{ fine.status }}">{{ fine.get_status_display }}</span>
+</div>
+
+<div class="card">
+  <dl class="details">
+    <dt>Member</dt><dd><a href="{% url 'member-detail' fine.loan.member.pk %}">{{ fine.loan.member.display_name }}</a> <code>{{ fine.loan.member.card_number }}</code></dd>
+    <dt>Loan</dt><dd><a href="{% url 'loan-detail' fine.loan.pk %}">Loan #{{ fine.loan.pk }}</a> — {{ fine.loan.copy.book.title }} (due {{ fine.loan.due_on }})</dd>
+    <dt>Days overdue</dt><dd>{{ fine.days_overdue }}</dd>
+    <dt>Assessed</dt><dd>{{ fine.assessed_at }}{% if fine.assessed_by %} by {{ fine.assessed_by.get_username }}{% endif %}</dd>
+    <dt>Paid</dt><dd>{{ fine.paid_amount }}</dd>
+    <dt>Outstanding</dt><dd><strong>{{ outstanding }}</strong></dd>
+    {% if fine.status == 'voided' %}<dt>Voided</dt><dd>{{ fine.voided_at }} — {{ fine.void_reason }}</dd>{% endif %}
+  </dl>
+</div>
+
+{% if outstanding > 0 and fine.status != 'voided' %}
+<div class="card">
+  <h2>Record a payment</h2>
+  <form method="post" action="{% url 'fine-pay' fine.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="submission_token" value="{{ payment_form.submission_token.value|default:'' }}">
+    {% if payment_form.non_field_errors %}<div class="form-errors">{{ payment_form.non_field_errors }}</div>{% endif %}
+    <div class="form-row">
+      <div class="field">{{ payment_form.amount.label_tag }} {{ payment_form.amount }} {{ payment_form.amount.errors }}</div>
+      <div class="field">{{ payment_form.method.label_tag }} {{ payment_form.method }} {{ payment_form.method.errors }}</div>
+      <div class="field">{{ payment_form.reference.label_tag }} {{ payment_form.reference }} {{ payment_form.reference.errors }}</div>
+    </div>
+    <button type="submit" class="btn btn-success">Record payment</button>
+    <p class="helptext">Partial payments are supported. The ledger is append-only; corrections are made with reversals, never edits.</p>
+  </form>
+</div>
+{% endif %}
+
+{% if fine.status != 'voided' and fine.paid_amount == 0 %}
+<div class="card">
+  <h2>Void fine</h2>
+  <form method="post" action="{% url 'fine-void' fine.pk %}" class="form-row">
+    {% csrf_token %}
+    <div class="field">{{ void_form.reason.label_tag }} {{ void_form.reason }} {{ void_form.reason.errors }}</div>
+    <div class="field" style="align-self: end;"><button type="submit" class="btn btn-danger">Void</button></div>
+  </form>
+  <p class="helptext">Fines with recorded payments cannot be voided — reverse the payments instead.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Payment ledger</h2>
+  {% if payments %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Date</th><th>Entry</th><th>Amount</th><th>Method</th><th>By</th><th></th></tr></thead>
+      <tbody>
+        {% for payment in payments %}
+        <tr {% if payment.is_reversal %}style="background: var(--warn-soft);"{% endif %}>
+          <td>{{ payment.created_at|date:"Y-m-d H:i" }}</td>
+          <td>
+            {% if payment.is_reversal %}
+              <span class="badge badge-voided">Reversal of #{{ payment.reverses_id }}</span> {{ payment.reason }}
+            {% else %}
+              Payment{% if payment.reference %} <span class="muted">ref {{ payment.reference }}</span>{% endif %}
+            {% endif %}
+          </td>
+          <td>{{ payment.amount }}</td>
+          <td>{{ payment.get_method_display }}</td>
+          <td>{{ payment.recorded_by.get_username }}</td>
+          <td class="actions">
+            <a class="btn btn-ghost btn-sm" href="{% url 'payment-receipt' payment.pk %}">Receipt</a>
+            {% if not payment.is_reversal %}
+            <form method="post" action="{% url 'payment-reverse' payment.pk %}" class="inline-form" style="display:flex; gap:.3rem; align-items:center;">
+              {% csrf_token %}{{ reverse_form.reason }}
+              <button type="submit" class="btn btn-ghost btn-sm">Reverse</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No payments recorded yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

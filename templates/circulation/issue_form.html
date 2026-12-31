@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Issue: {{ book.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Issue “{{ book.title }}”</h1>
+  <a class="btn btn-ghost" href="{% url 'issue-search' %}">← Change title</a>
+</div>
+
+{% if available_copies == 0 %}
+  <div class="empty-state">
+    <p>No available copies of this title. Reserve it for the next returning member instead.</p>
+    <a class="btn btn-ghost" href="{% url 'book-detail' book.pk %}">Open book page</a>
+  </div>
+{% else %}
+<div class="card">
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+    <fieldset>
+      <legend>1. Choose the copy</legend>
+      {{ form.copy }} {{ form.copy.errors }}
+    </fieldset>
+    <div class="form-row">
+      <div class="field">{{ form.card_number.label_tag }} {{ form.card_number }} {{ form.card_number.errors }}</div>
+      <div class="field">{{ form.due_on.label_tag }} {{ form.due_on }} {{ form.due_on.errors }}<p class="helptext">{{ form.due_on.help_text }}</p></div>
+    </div>
+    <button type="submit" class="btn btn-primary">Confirm issue</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

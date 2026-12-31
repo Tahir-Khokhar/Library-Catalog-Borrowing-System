@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Import batch {{ batch.pk }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Import batch #{{ batch.pk }} — {{ batch.filename }}</h1>
+  <span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span>
+</div>
+
+{% if batch.error_message %}
+  <div class="message message-error">{{ batch.error_message }}</div>
+{% endif %}
+
+<div class="card">
+  <dl class="details">
+    <dt>Rows parsed</dt><dd>{{ batch.summary.total_data_rows|default:0 }}</dd>
+    <dt>Valid rows</dt><dd>{{ valid_rows|length }}</dd>
+    <dt>Failed rows</dt><dd>{{ row_errors|length }}</dd>
+    <dt>Blank rows skipped</dt><dd>{{ batch.summary.skipped_rows|default:0 }}</dd>
+    {% if batch.status == 'committed' %}
+      <dt>Created</dt><dd>{{ created_count }}</dd>
+      <dt>Updated</dt><dd>{{ updated_count }}</dd>
+    {% endif %}
+    <dt>Uploaded by</dt><dd>{{ batch.created_by.get_username|default:"—" }} at {{ batch.created_at|date:"Y-m-d H:i" }}</dd>
+  </dl>
+</div>
+
+{% if batch.status == 'previewed' and valid_rows %}
+<div class="card">
+  <h2>Commit this batch</h2>
+  <p>Committing writes all {{ valid_rows|length }} valid rows in one database transaction —
+     either the whole batch succeeds or nothing changes. Failed rows below are never imported.</p>
+  <form method="post" action="{% url 'import-commit' batch.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-success">Commit {{ valid_rows|length }} row(s)</button>
+    <a class="btn btn-ghost" href="{% url 'import-home' %}">Discard</a>
+  </form>
+</div>
+{% endif %}
+
+{% if row_errors %}
+<div class="card">
+  <h2>Row errors ({{ row_errors|length }})</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Row</th><th>Problems</th></tr></thead>
+      <tbody>
+        {% for error in row_errors %}
+        <tr><td>{{ error.row }}</td><td>{{ error.errors|join:"; " }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if valid_rows %}
+<div class="card">
+  <h2>Parsed rows ({{ valid_rows|length }})</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Row</th><th>Title</th><th>ISBN-13</th><th>Authors</th><th>Publisher</th><th>Year</th><th>Copies</th></tr></thead>
+      <tbody>
+        {% for row in valid_rows %}
+        <tr>
+          <td>{{ row.row }}</td>
+          <td>{{ row.title }}</td>
+          <td>{{ row.isbn_13|default:"—" }}</td>
+          <td>{{ row.authors|join:"; "|default:"—" }}</td>
+          <td>{{ row.publisher|default:"—" }}</td>
+          <td>{{ row.publication_year|default:"—" }}</td>
+          <td>{{ row.copies }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

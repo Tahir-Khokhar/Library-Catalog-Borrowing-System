@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Returns{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Active loans</h1></div>
+
+<form class="toolbar" method="get" action="{% url 'returns-queue' %}">
+  <input type="text" name="q" value="{{ request.GET.q }}" placeholder="Title, card number, username…" aria-label="Search active loans">
+  <button type="submit" class="btn btn-primary btn-sm">Search</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'returns-queue' %}">Clear</a>
+</form>
+
+{% if loans %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Title</th><th>Member</th><th>Issued</th><th>Due</th><th>Return</th></tr></thead>
+    <tbody>
+      {% for loan in loans %}
+      <tr {% if loan.is_overdue %}style="background: var(--bad-soft);"{% endif %}>
+        <td><a href="{% url 'loan-detail' loan.pk %}">{{ loan.copy.book.title }}</a> <span class="muted">(copy #{{ loan.copy.copy_number }})</span></td>
+        <td>{{ loan.member.display_name }} <span class="muted"><code>{{ loan.member.card_number }}</code></span></td>
+        <td>{{ loan.issued_at|date:"Y-m-d" }}</td>
+        <td>{{ loan.due_on }} {% if loan.is_overdue %}<span class="badge badge-outstanding">overdue</span>{% endif %}</td>
+        <td>
+          <form method="post" action="{% url 'loan-return' loan.pk %}" class="inline-form" style="display:flex; gap:.35rem; align-items:center;">
+            {% csrf_token %}
+            {{ return_form.note }}
+            <button type="submit" class="btn btn-success btn-sm">Return</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>No active loans.</p></div>
+{% endif %}
+{% endblock %}

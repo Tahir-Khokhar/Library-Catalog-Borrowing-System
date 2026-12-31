@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Fines (staff){% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Fines</h1>
+  <div class="page-actions">
+    <form method="post" action="{% url 'fines-assess' %}" class="inline-form">
+      {% csrf_token %}<button type="submit" class="btn btn-primary">Assess overdue fines</button>
+    </form>
+  </div>
+</div>
+
+<form class="toolbar" method="get" action="{% url 'fines' %}">
+  <input type="text" name="q" value="{{ search_query }}" placeholder="Member, card number, title…" aria-label="Search fines">
+  <select name="status" aria-label="Filter by status">
+    <option value="">All statuses</option>
+    {% for value, label in statuses %}
+      <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'fines' %}">Clear</a>
+</form>
+
+{% if fines %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>ID</th><th>Member</th><th>Item</th><th>Amount</th><th>Status</th><th>Assessed</th><th></th></tr></thead>
+    <tbody>
+      {% for fine in fines %}
+      <tr>
+        <td>{{ fine.pk }}</td>
+        <td>{{ fine.loan.member.display_name }} <code>{{ fine.loan.member.card_number }}</code></td>
+        <td>{{ fine.loan.copy.book.title }}</td>
+        <td>{{ fine.amount }}</td>
+        <td><span class="badge badge-{{ fine.status }}">{{ fine.get_status_display }}</span></td>
+        <td>{{ fine.assessed_at|date:"Y-m-d" }}</td>
+        <td><a class="btn btn-ghost btn-sm" href="{% url 'fine-detail' fine.pk %}">Open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>No fines found. Overdue loans can be assessed with the button above.</p></div>
+{% endif %}
+{% endblock %}

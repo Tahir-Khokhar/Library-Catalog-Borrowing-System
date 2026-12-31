@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}CSV import (staff){% endblock %}
+{% block content %}
+<div class="page-head"><h1>CSV book import</h1></div>
+
+<div class="card">
+  <h2>Upload a CSV (dry run first)</h2>
+  <p class="muted">Every upload is validated and previewed. Nothing is written to the catalog until you
+     explicitly commit a previewed batch. Limit: 2&nbsp;MiB, 1000 rows, UTF-8.</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="field">{{ form.file.label_tag }} {{ form.file }} {{ form.file.errors }}<p class="helptext">{{ form.file.help_text }}</p></div>
+    <button type="submit" class="btn btn-primary">Upload &amp; preview</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Recent batches</h2>
+  {% if batches %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>File</th><th>Mode</th><th>Status</th><th>Uploaded</th><th></th></tr></thead>
+      <tbody>
+        {% for batch in batches %}
+        <tr>
+          <td>{{ batch.filename }}</td>
+          <td>{{ batch.get_mode_display }}</td>
+          <td><span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span></td>
+          <td>{{ batch.created_at|date:"Y-m-d H:i" }}</td>
+          <td><a class="btn btn-ghost btn-sm" href="{% url 'import-detail' batch.pk %}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No import batches yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Issue a book{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Issue a book — find the title</h1></div>
+
+<form class="toolbar" method="get" action="{% url 'issue-search' %}">
+  <input type="text" name="q" value="{{ request.GET.q }}" placeholder="Title, author, ISBN…" aria-label="Search for a book to issue">
+  <button type="submit" class="btn btn-primary btn-sm">Search</button>
+</form>
+
+{% if books %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Title</th><th>Authors</th><th>ISBN</th><th>Availability</th><th></th></tr></thead>
+    <tbody>
+      {% for book in books %}
+      <tr>
+        <td>{{ book.title }}</td>
+        <td>{% for a in book.authors.all|slice:":2" %}{{ a.name }}{% if not forloop.last %}; {% endif %}{% endfor %}</td>
+        <td>{{ book.display_isbn|default:"—" }}</td>
+        <td>
+          {% if book.available_copies > 0 %}
+            <span class="badge badge-available">{{ book.available_copies }} available</span>
+          {% else %}
+            <span class="badge badge-on_loan">none available</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if book.available_copies > 0 %}
+            <a class="btn btn-primary btn-sm" href="{% url 'issue-form' book.pk %}">Issue…</a>
+          {% else %}
+            <a class="btn btn-ghost btn-sm" href="{% url 'book-detail' book.pk %}">View</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>No books found{% if request.GET.q %} for “{{ request.GET.q }}”{% endif %}.</p></div>
+{% endif %}
+{% endblock %}

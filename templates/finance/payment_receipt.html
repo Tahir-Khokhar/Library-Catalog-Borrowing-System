@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Receipt #{{ payment.pk }}{% endblock %}
+{% block content %}
+<div class="receipt">
+  <h1>City Library — Payment receipt</h1>
+  <dl class="details">
+    <dt>Receipt no.</dt><dd>{{ payment.pk }}</dd>
+    <dt>Date</dt><dd>{{ payment.created_at|date:"Y-m-d H:i" }}</dd>
+    <dt>Member</dt><dd>{{ payment.fine.loan.member.display_name }} (<code>{{ payment.fine.loan.member.card_number }}</code>)</dd>
+    <dt>For</dt><dd>Fine #{{ payment.fine.pk }} on “{{ payment.fine.loan.copy.book.title }}”</dd>
+    <dt>Type</dt><dd>{% if payment.is_reversal %}Reversal{% else %}Payment{% endif %}</dd>
+    <dt>Amount</dt><dd><strong>{{ payment.amount }}</strong></dd>
+    <dt>Method</dt><dd>{{ payment.get_method_display }}</dd>
+    {% if payment.reference %}<dt>Reference</dt><dd>{{ payment.reference }}</dd>{% endif %}
+    {% if payment.is_reversal %}<dt>Reason</dt><dd>{{ payment.reason }}</dd>{% endif %}
+    <dt>Recorded by</dt><dd>{{ payment.recorded_by.get_username }}</dd>
+  </dl>
+  <p class="muted">This receipt is a permanent ledger record and will never be edited or deleted.</p>
+  <a class="btn btn-ghost no-print" href="{% url 'fine-detail' payment.fine.pk %}">Back to fine</a>
+</div>
+{% endblock %}

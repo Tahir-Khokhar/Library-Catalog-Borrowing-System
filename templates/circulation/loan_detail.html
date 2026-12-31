@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Loan #{{ loan.pk }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Loan #{{ loan.pk }}</h1>
+  <div class="page-actions">
+    {% if loan.is_active %}
+      <form method="post" action="{% url 'loan-return' loan.pk %}" class="inline-form">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-success">Return this copy</button>
+      </form>
+    {% endif %}
+    <a class="btn btn-ghost" href="{% url 'returns-queue' %}">Back to queue</a>
+  </div>
+</div>
+<div class="card">
+  <dl class="details">
+    <dt>Title</dt><dd><a href="{% url 'book-detail' loan.copy.book.pk %}">{{ loan.copy.book.title }}</a> (copy #{{ loan.copy.copy_number }}, <code>{{ loan.copy.barcode }}</code>)</dd>
+    <dt>Member</dt><dd>{{ loan.member.display_name }} <code>{{ loan.member.card_number }}</code></dd>
+    <dt>Issued</dt><dd>{{ loan.issued_at }} by {{ loan.issued_by.get_username }}</dd>
+    <dt>Due</dt><dd>{{ loan.due_on }}</dd>
+    {% if loan.returned_at %}
+      <dt>Returned</dt><dd>{{ loan.returned_at }} by {{ loan.returned_by.get_username|default:"—" }}
+        {% if loan.return_note %}<span class="muted">note: {{ loan.return_note }}</span>{% endif %}</dd>
+    {% else %}
+      <dt>Status</dt><dd>{% if loan.is_overdue %}<span class="badge badge-outstanding">Overdue ({{ loan.days_overdue }} day(s))</span>{% else %}<span class="badge badge-on_loan">On loan</span>{% endif %}</dd>
+    {% endif %}
+    {% if loan.fine %}
+      <dt>Fine</dt><dd><a href="{% url 'fine-detail' loan.fine.pk %}">Fine {{ loan.fine.amount }} — {{ loan.fine.get_status_display }}</a></dd>
+    {% endif %}
+  </dl>
+</div>
+{% endblock %}
