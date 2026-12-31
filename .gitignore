@@ -1,0 +1,43 @@
+# --- Secrets & environment -------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Virtual environments -------------------------------------------------
+.venv/
+venv/
+env/
+
+# --- Django ---------------------------------------------------------------
+db.sqlite3
+db.sqlite3-journal
+db.sqlite3-wal
+db.sqlite3-shm
+/staticfiles/
+/media/
+
+# --- Testing / coverage ---------------------------------------------------
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.pytest_cache/
+
+# --- Editors & OS ---------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- CI / local artifacts -------------------------------------------------
+*.log
+*.pid
