@@ -1,2 +1,0 @@
-# Development-only tooling (not needed to run the application).
-coverage==7.11.0
