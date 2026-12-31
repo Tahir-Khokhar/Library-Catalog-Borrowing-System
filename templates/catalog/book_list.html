@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Catalog{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Library catalog</h1>
+  {% if user.is_staff %}
+    <div class="page-actions">
+      <a class="btn btn-primary" href="{% url 'book-lookup' %}">Add book</a>
+      {% if show_archived %}
+        <a class="btn btn-ghost" href="{% url 'home' %}">Hide archived</a>
+      {% else %}
+        <a class="btn btn-ghost" href="?{% if qs_without_page %}{{ qs_without_page }}&amp;{% endif %}archived=1">Show archived</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+
+<form class="toolbar" method="get" action="{% url 'home' %}" aria-label="Catalog search and filters">
+  <input type="text" name="q" value="{{ search_query }}" placeholder="Search title, author, ISBN…" aria-label="Search the catalog">
+  <select name="category" aria-label="Filter by category">
+    <option value="">All categories</option>
+    {% for category in categories %}
+      <option value="{{ category.pk }}" {% if selected_category == category.pk|stringformat:"s" %}selected{% endif %}>{{ category.name }}</option>
+    {% endfor %}
+  </select>
+  <select name="author" aria-label="Filter by author">
+    <option value="">All authors</option>
+    {% for author in authors %}
+      <option value="{{ author.pk }}" {% if selected_author == author.pk|stringformat:"s" %}selected{% endif %}>{{ author.name }}</option>
+    {% endfor %}
+  </select>
+  <label class="muted" for="id-available-only" style="font-weight: 400;">
+    <input type="checkbox" id="id-available-only" name="available" value="1" {% if available_only %}checked{% endif %}> Available now
+  </label>
+  <button type="submit" class="btn btn-primary btn-sm">Search</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'home' %}">Clear</a>
+</form>
+
+{% if books %}
+  <div class="grid-books">
+    {% for book in books %}
+      <article class="book-card">
+        <h3><a href="{% url 'book-detail' book.pk %}">{{ book.title }}</a></h3>
+        {% if book.subtitle %}<p class="book-meta">{{ book.subtitle }}</p>{% endif %}
+        <p class="book-meta">
+          {% for author in book.authors.all|slice:":2" %}{{ author.name }}{% if not forloop.last %}; {% endif %}{% endfor %}
+          {% if book.publication_year %} · {{ book.publication_year }}{% endif %}
+        </p>
+        <p>
+          {% if book.available_copies > 0 %}
+            <span class="badge badge-available">{{ book.available_copies }} of {{ book.total_copies }} available</span>
+          {% else %}
+            <span class="badge badge-on_loan">{{ book.total_copies }} copies, none available</span>
+          {% endif %}
+          {% if book.is_archived %}<span class="badge badge-voided">Archived</span>{% endif %}
+        </p>
+      </article>
+    {% endfor %}
+  </div>
+  {% include "_pagination.html" %}
+{% else %}
+  <div class="empty-state">
+    <p>No books matched your search.</p>
+    <p><a href="{% url 'home' %}">Clear filters</a> or try a different term.</p>
+  </div>
+{% endif %}
+{% endblock %}

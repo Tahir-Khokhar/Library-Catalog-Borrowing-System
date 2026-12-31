@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}{{ book.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ book.title }}{% if book.subtitle %} <span class="muted">— {{ book.subtitle }}</span>{% endif %}</h1>
+  {% if user.is_staff %}
+    <div class="page-actions">
+      <a class="btn btn-ghost" href="{% url 'book-edit' book.pk %}">Edit</a>
+      <form method="post" action="{% url 'book-archive' book.pk %}" class="inline-form">
+        {% csrf_token %}
+        {% if book.is_archived %}
+          <button type="submit" class="btn btn-ghost">Restore to catalog</button>
+        {% else %}
+          <button type="submit" class="btn btn-danger">Archive</button>
+        {% endif %}
+      </form>
+    </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <dl class="details">
+    <dt>Authors</dt><dd>{% for author in book.authors.all %}{{ author.name }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="muted">Unknown</span>{% endfor %}</dd>
+    {% if book.publisher %}<dt>Publisher</dt><dd>{{ book.publisher.name }}</dd>{% endif %}
+    {% if book.publication_year %}<dt>Year</dt><dd>{{ book.publication_year }}</dd>{% endif %}
+    {% if book.display_isbn %}<dt>ISBN</dt><dd>{{ book.display_isbn }}</dd>{% endif %}
+    <dt>Categories</dt><dd>{% for c in book.categories.all %}{{ c.name }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="muted">—</span>{% endfor %}</dd>
+    <dt>Availability</dt><dd><span class="badge {% if available_count > 0 %}badge-available{% else %}badge-on_loan{% endif %}">{{ available_count }} of {{ total_copies }} copies available</span></dd>
+    {% if book.is_archived %}<dt>Status</dt><dd><span class="badge badge-voided">Archived</span></dd>{% endif %}
+  </dl>
+</div>
+
+{% if book.summary %}
+<div class="card">
+  <h2>About</h2>
+  <p>{{ book.summary|linebreaksbr }}</p>
+</div>
+{% endif %}
+
+{% if can_reserve %}
+  <div class="card">
+    <h2>Reserve this title</h2>
+    <p>No copies are available right now. Place a reservation and we will hold the next returned copy for you (FIFO queue).</p>
+    <form method="post" action="{% url 'reservation-create' book.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-primary">Reserve</button>
+    </form>
+  </div>
+{% elif has_active_reservation %}
+  <div class="card">
+    <p><span class="badge badge-ready">Reservation active</span> You already have an active reservation for this title.</p>
+  </div>
+{% endif %}
+
+{% if user.is_staff and copies %}
+  <div class="card">
+    <h2>Physical copies (staff)</h2>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>#</th><th>Barcode</th><th>Condition</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for copy in copies %}
+          <tr>
+            <td>{{ copy.copy_number }}</td>
+            <td><code>{{ copy.barcode }}</code></td>
+            <td>{{ copy.get_condition_display }}</td>
+            <td><span class="badge badge-{{ copy.status }}">{{ copy.get_status_display }}</span></td>
+            <td class="actions">
+              {% if copy.status == 'available' %}
+                <a class="btn btn-primary btn-sm" href="{% url 'issue-form' book.pk %}">Issue</a>
+              {% endif %}
+              {% if copy.status == 'on_loan' or copy.status == 'lost' or copy.status == 'maintenance' or copy.status == 'withdrawn' %}
+                <form method="post" action="{% url 'copy-status' copy.pk %}" class="inline-form" style="display:flex; gap:.3rem; align-items:center;">
+                  {% csrf_token %}
+                  {{ copy_status_form.status }}
+                  <button type="submit" class="btn btn-ghost btn-sm">Set status</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:1rem;">Add a copy</h3>
+    <form method="post" action="{% url 'book-copies-add' book.pk %}" class="form-row">
+      {% csrf_token %}
+      <div class="field">
+        <label for="id-condition">Condition</label>
+        <select name="condition" id="id-condition">
+          <option value="new">New</option>
+          <option value="good" selected>Good</option>
+          <option value="fair">Fair</option>
+          <option value="worn">Worn</option>
+          <option value="damaged">Damaged</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="id-notes">Notes</label>
+        <input type="text" name="notes" id="id-notes" maxlength="500">
+      </div>
+      <div class="field">
+        <button type="submit" class="btn btn-primary">Add copy</button>
+      </div>
+    </form>
+  </div>
+{% endif %}
+{% endblock %}

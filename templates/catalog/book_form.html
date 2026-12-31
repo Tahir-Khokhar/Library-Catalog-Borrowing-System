@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{% if is_create %}Add book{% else %}Edit {{ book.title }}{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{% if is_create %}Add a book{% else %}Edit “{{ book.title }}”{% endif %}</h1></div>
+<div class="card">
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="form-row">
+      <div class="field">{{ form.title.label_tag }} {{ form.title }} {{ form.title.errors }}</div>
+      <div class="field">{{ form.subtitle.label_tag }} {{ form.subtitle }} {{ form.subtitle.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ form.isbn_13.label_tag }} {{ form.isbn_13 }} {{ form.isbn_13.errors }}</div>
+      <div class="field">{{ form.isbn_10.label_tag }} {{ form.isbn_10 }} {{ form.isbn_10.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ form.publication_year.label_tag }} {{ form.publication_year }} {{ form.publication_year.errors }}</div>
+      <div class="field">{{ form.initial_copies.label_tag }} {{ form.initial_copies }} {{ form.initial_copies.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ form.authors.label_tag }} {{ form.authors }} {{ form.authors.errors }}<p class="helptext">{{ form.authors.help_text }}</p></div>
+      <div class="field">{{ form.publisher_name.label_tag }} {{ form.publisher_name }} {{ form.publisher_name.errors }}</div>
+    </div>
+    <div class="field">{{ form.categories.label_tag }} {{ form.categories }} {{ form.categories.errors }}<p class="helptext">{{ form.categories.help_text }}</p></div>
+    <div class="field">{{ form.cover_url.label_tag }} {{ form.cover_url }} {{ form.cover_url.errors }}</div>
+    <div class="field">{{ form.summary.label_tag }} {{ form.summary }} {{ form.summary.errors }}</div>
+    <button type="submit" class="btn btn-primary">Save book</button>
+    <a class="btn btn-ghost" href="{% if book %}{% url 'book-detail' book.pk %}{% else %}{% url 'home' %}{% endif %}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

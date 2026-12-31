@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Add book{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Add a book</h1></div>
+
+<div class="card">
+  <h2>1. Optional: fetch details from Open Library</h2>
+  <p class="muted">Enter an ISBN to pre-fill the form below. This performs one cached API request —
+     it never runs while browsing, and the library still works offline.</p>
+  <form method="get" action="{% url 'book-lookup' %}" class="form-row">
+    <div class="field" style="flex: 0 1 16rem;">
+      <label for="id-isbn">ISBN (10 or 13)</label>
+      <input type="text" name="isbn" id="id-isbn" value="{{ lookup_form.isbn.value|default:'' }}" maxlength="20">
+    </div>
+    <div class="field">
+      <button type="submit" class="btn btn-primary">Look up</button>
+    </div>
+  </form>
+  {% if lookup_error %}<div class="form-errors">{{ lookup_error }}</div>{% endif %}
+  {% if lookup_result and lookup_result.found %}
+    <p><span class="badge badge-available">Found</span> Prefilled from Open Library ({{ lookup_result.source }}). Review the details before saving.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>2. Book details</h2>
+  <form method="post">
+    {% csrf_token %}
+    {% if book_form.non_field_errors %}<div class="form-errors">{{ book_form.non_field_errors }}</div>{% endif %}
+    <div class="form-row">
+      <div class="field">{{ book_form.title.label_tag }} {{ book_form.title }} {{ book_form.title.errors }}</div>
+      <div class="field">{{ book_form.subtitle.label_tag }} {{ book_form.subtitle }} {{ book_form.subtitle.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ book_form.isbn_13.label_tag }} {{ book_form.isbn_13 }} {{ book_form.isbn_13.errors }}<p class="helptext">{{ book_form.isbn_13.help_text|default:"" }}</p></div>
+      <div class="field">{{ book_form.isbn_10.label_tag }} {{ book_form.isbn_10 }} {{ book_form.isbn_10.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ book_form.publication_year.label_tag }} {{ book_form.publication_year }} {{ book_form.publication_year.errors }}</div>
+      <div class="field">{{ book_form.initial_copies.label_tag }} {{ book_form.initial_copies }} {{ book_form.initial_copies.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ book_form.authors.label_tag }} {{ book_form.authors }} {{ book_form.authors.errors }}<p class="helptext">{{ book_form.authors.help_text }}</p></div>
+      <div class="field">{{ book_form.publisher_name.label_tag }} {{ book_form.publisher_name }} {{ book_form.publisher_name.errors }}</div>
+    </div>
+    <div class="field">{{ book_form.categories.label_tag }} {{ book_form.categories }} {{ book_form.categories.errors }}<p class="helptext">{{ book_form.categories.help_text }}</p></div>
+    <div class="field">{{ book_form.cover_url.label_tag }} {{ book_form.cover_url }} {{ book_form.cover_url.errors }}</div>
+    <div class="field">{{ book_form.summary.label_tag }} {{ book_form.summary }} {{ book_form.summary.errors }}</div>
+    <button type="submit" class="btn btn-primary">Save book</button>
+  </form>
+</div>
+{% endblock %}

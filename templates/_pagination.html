@@ -1,0 +1,15 @@
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+  {% if page_obj.has_previous %}
+    <a class="btn btn-ghost" href="?{% if qs_without_page %}{{ qs_without_page }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">← Previous</a>
+  {% else %}
+    <span class="btn btn-ghost disabled" aria-disabled="true">← Previous</span>
+  {% endif %}
+  <span class="page-info">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}
+    <a class="btn btn-ghost" href="?{% if qs_without_page %}{{ qs_without_page }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next →</a>
+  {% else %}
+    <span class="btn btn-ghost disabled" aria-disabled="true">Next →</span>
+  {% endif %}
+</nav>
+{% endif %}
