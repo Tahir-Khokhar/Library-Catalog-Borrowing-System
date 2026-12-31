@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}My loans{% endblock %}
+{% block content %}
+<div class="page-head"><h1>My loans</h1></div>
+{% if loans %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Title</th><th>Issued</th><th>Due</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for loan in loans %}
+      <tr>
+        <td><a href="{% url 'book-detail' loan.copy.book.pk %}">{{ loan.copy.book.title }}</a> <span class="muted">(copy #{{ loan.copy.copy_number }})</span></td>
+        <td>{{ loan.issued_at|date:"Y-m-d" }}</td>
+        <td>{{ loan.due_on }}</td>
+        <td>
+          {% if loan.returned_at %}
+            <span class="badge badge-fulfilled">Returned {{ loan.returned_at|date:"Y-m-d" }}</span>
+          {% elif loan.is_overdue %}
+            <span class="badge badge-outstanding">Overdue</span>
+          {% else %}
+            <span class="badge badge-on_loan">On loan</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>You have no loans yet. <a href="{% url 'home' %}">Browse the catalog</a> and visit the desk to borrow.</p></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Member {{ member.card_number }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ member.display_name }}</h1>
+  <div class="page-actions">
+    {% if member.status == 'active' %}
+      <form method="post" action="{% url 'member-action' member.pk 'suspend' %}" class="inline-form">
+        {% csrf_token %}<button type="submit" class="btn btn-danger">Suspend</button>
+      </form>
+    {% else %}
+      <form method="post" action="{% url 'member-action' member.pk 'reactivate' %}" class="inline-form">
+        {% csrf_token %}<button type="submit" class="btn btn-success">Reactivate</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <dl class="details">
+    <dt>Card number</dt><dd><code>{{ member.card_number }}</code></dd>
+    <dt>Account</dt><dd>{{ member.user.username }} ({{ member.user.email }})</dd>
+    <dt>Stored status</dt><dd><span class="badge badge-{{ member.status }}">{{ member.get_status_display }}</span></dd>
+    <dt>Effective status</dt><dd><span class="badge badge-{{ member.effective_status }}">{{ member.effective_status|capfirst }}</span></dd>
+    <dt>Expires</dt><dd>{{ member.membership_expires_on|default:"no expiry" }}</dd>
+    <dt>Outstanding balance</dt><dd>{{ outstanding_total }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Membership admin</h2>
+  <div class="form-row">
+    <form method="post" action="{% url 'member-extend' member.pk %}" style="display:flex; gap:.5rem; align-items:end; flex-wrap:wrap;">
+      {% csrf_token %}
+      <div class="field">{{ extend_form.years.label_tag }} {{ extend_form.years }} {{ extend_form.years.errors }}</div>
+      <div class="field"><button type="submit" class="btn btn-primary">Extend</button></div>
+    </form>
+  </div>
+  <form method="post" action="{% url 'member-edit' member.pk %}">
+    {% csrf_token %}
+    {% if staff_edit_form.non_field_errors %}<div class="form-errors">{{ staff_edit_form.non_field_errors }}</div>{% endif %}
+    <div class="form-row">
+      <div class="field">{{ staff_edit_form.status.label_tag }} {{ staff_edit_form.status }} {{ staff_edit_form.status.errors }}</div>
+      <div class="field">{{ staff_edit_form.membership_expires_on.label_tag }} {{ staff_edit_form.membership_expires_on }} {{ staff_edit_form.membership_expires_on.errors }}</div>
+      <div class="field">{{ staff_edit_form.phone.label_tag }} {{ staff_edit_form.phone }} {{ staff_edit_form.phone.errors }}</div>
+    </div>
+    <div class="field">{{ staff_edit_form.address.label_tag }} {{ staff_edit_form.address }} {{ staff_edit_form.address.errors }}</div>
+    <div class="field">{{ staff_edit_form.staff_notes.label_tag }} {{ staff_edit_form.staff_notes }} {{ staff_edit_form.staff_notes.errors }}
+      <p class="helptext">Staff-only notes; never shown to the member.</p></div>
+    <button type="submit" class="btn btn-primary">Save member</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Active loans</h2>
+  {% if active_loans %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Title</th><th>Issued</th><th>Due</th></tr></thead>
+      <tbody>
+        {% for loan in active_loans %}
+        <tr>
+          <td><a href="{% url 'loan-detail' loan.pk %}">{{ loan.copy.book.title }}</a></td>
+          <td>{{ loan.issued_at|date:"Y-m-d" }}</td>
+          <td>{{ loan.due_on }} {% if loan.is_overdue %}<span class="badge badge-outstanding">overdue</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No active loans.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Recent reservations</h2>
+  {% if reservations %}
+  <ul>
+    {% for reservation in reservations %}
+      <li>{{ reservation.book.title }} — <span class="badge badge-{{ reservation.status }}">{{ reservation.get_status_display }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">None.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Fines</h2>
+  {% if fines %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Item</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for fine in fines %}
+        <tr>
+          <td>{{ fine.loan.copy.book.title }}</td>
+          <td>{{ fine.amount }}</td>
+          <td><span class="badge badge-{{ fine.status }}">{{ fine.get_status_display }}</span></td>
+          <td><a class="btn btn-ghost btn-sm" href="{% url 'fine-detail' fine.pk %}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No fines.</p>{% endif %}
+</div>
+{% endblock %}

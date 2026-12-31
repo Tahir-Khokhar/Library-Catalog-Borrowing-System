@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}My fines{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>My fines</h1>
+  <span class="badge badge-outstanding">Outstanding total: {{ outstanding_total }}</span>
+</div>
+<div class="card">
+  <p class="muted">Fines are payable at the library desk. Staff record every payment against this ledger.</p>
+</div>
+{% if fines %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Item</th><th>Assessed</th><th>Days overdue</th><th>Amount</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for fine in fines %}
+      <tr>
+        <td>{{ fine.loan.copy.book.title }}</td>
+        <td>{{ fine.assessed_at|date:"Y-m-d" }}</td>
+        <td>{{ fine.days_overdue }}</td>
+        <td>{{ fine.amount }}</td>
+        <td><span class="badge badge-{{ fine.status }}">{{ fine.get_status_display }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>No fines on your account. Keep returning on time!</p></div>
+{% endif %}
+{% endblock %}

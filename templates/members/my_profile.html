@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<div class="page-head"><h1>My profile</h1></div>
+{% if profile %}
+  <div class="card">
+    <dl class="details">
+      <dt>Card number</dt><dd><code>{{ profile.card_number }}</code></dd>
+      <dt>Membership</dt><dd><span class="badge badge-{{ profile.effective_status }}">{{ profile.get_effective_status_display|default:profile.effective_status }}</span>
+        {% if profile.membership_expires_on %}· valid until {{ profile.membership_expires_on }}{% else %}· no expiry set{% endif %}</dd>
+      <dt>Username</dt><dd>{{ profile.user.username }}</dd>
+      <dt>Email</dt><dd>{{ profile.user.email }}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Contact details</h2>
+    <form method="post">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="field">{{ form.phone.label_tag }} {{ form.phone }} {{ form.phone.errors }}</div>
+      <div class="field">{{ form.address.label_tag }} {{ form.address }} {{ form.address.errors }}</div>
+      <button type="submit" class="btn btn-primary">Save</button>
+    </form>
+  </div>
+{% else %}
+  <div class="empty-state"><p>No member profile is linked to this account. Please contact library staff.</p></div>
+{% endif %}
+{% endblock %}

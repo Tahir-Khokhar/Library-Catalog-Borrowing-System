@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Members (staff){% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Members</h1>
+  <div class="page-actions"><a class="btn btn-primary" href="{% url 'member-add' %}">Register member</a></div>
+</div>
+
+<form class="toolbar" method="get">
+  <input type="text" name="q" value="{{ request.GET.q }}" placeholder="Name, username, card number, email…" aria-label="Search members">
+  <select name="status" aria-label="Filter by status">
+    <option value="">All statuses</option>
+    <option value="active" {% if request.GET.status == 'active' %}selected{% endif %}>Active</option>
+    <option value="suspended" {% if request.GET.status == 'suspended' %}selected{% endif %}>Suspended</option>
+    <option value="expired" {% if request.GET.status == 'expired' %}selected{% endif %}>Expired</option>
+  </select>
+  <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'member-list' %}">Clear</a>
+</form>
+
+{% if members %}
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Card</th><th>Name</th><th>Username</th><th>Email</th><th>Status</th><th>Expires</th></tr></thead>
+    <tbody>
+      {% for member in members %}
+      <tr>
+        <td><a href="{% url 'member-detail' member.pk %}"><code>{{ member.card_number }}</code></a></td>
+        <td>{{ member.display_name }}</td>
+        <td>{{ member.user.username }}</td>
+        <td>{{ member.user.email }}</td>
+        <td><span class="badge badge-{{ member.effective_status }}">{{ member.effective_status|capfirst }}</span></td>
+        <td>{{ member.membership_expires_on|default:"—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "_pagination.html" %}
+{% else %}
+<div class="empty-state"><p>No members found.</p></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}My library card{% endblock %}
+{% block content %}
+<div class="page-head"><h1>My library card</h1></div>
+{% if profile %}
+<div class="card" style="max-width: 26rem;">
+  <h2 style="margin-top:0;">City Library</h2>
+  <p class="muted">Member card</p>
+  <p style="font-size: 1.6rem; font-weight: 700; letter-spacing: .06em;"><code>{{ profile.card_number }}</code></p>
+  <dl class="details">
+    <dt>Holder</dt><dd>{{ profile.display_name }}</dd>
+    <dt>Membership</dt><dd><span class="badge badge-{{ profile.effective_status }}">{{ profile.effective_status|capfirst }}</span></dd>
+    {% if profile.membership_expires_on %}<dt>Valid until</dt><dd>{{ profile.membership_expires_on }}</dd>{% endif %}
+  </dl>
+  <p class="muted">Present this card number at the desk to borrow items.</p>
+</div>
+{% else %}
+  <div class="empty-state"><p>No member profile is linked to this account.</p></div>
+{% endif %}
+{% endblock %}
