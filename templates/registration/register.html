@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Join the library{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Join the library</h1></div>
+<div class="card" style="max-width: 34rem;">
+  <p class="muted">Registering creates your library card instantly. Membership is active for one year and staff can renew it at the desk.</p>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="form-row">
+      <div class="field">{{ form.username.label_tag }} {{ form.username }} {{ form.username.errors }}</div>
+      <div class="field">{{ form.email.label_tag }} {{ form.email }} {{ form.email.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ form.first_name.label_tag }} {{ form.first_name }} {{ form.first_name.errors }}</div>
+      <div class="field">{{ form.last_name.label_tag }} {{ form.last_name }} {{ form.last_name.errors }}</div>
+    </div>
+    <div class="form-row">
+      <div class="field">{{ form.password1.label_tag }} {{ form.password1 }} {{ form.password1.errors }}</div>
+      <div class="field">{{ form.password2.label_tag }} {{ form.password2 }} {{ form.password2.errors }}</div>
+    </div>
+    <div class="field">{{ form.phone.label_tag }} {{ form.phone }} {{ form.phone.errors }}</div>
+    <div class="field">{{ form.address.label_tag }} {{ form.address }} {{ form.address.errors }}</div>
+    <button type="submit" class="btn btn-primary">Create my card</button>
+  </form>
+</div>
+{% endblock %}
