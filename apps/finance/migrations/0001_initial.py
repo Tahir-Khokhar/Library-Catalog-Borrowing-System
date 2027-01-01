@@ -8,88 +8,250 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
-        ('circulation', '0001_initial'),
+        ("circulation", "0001_initial"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='Fine',
+            name="Fine",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('amount', models.DecimalField(decimal_places=2, max_digits=8)),
-                ('days_overdue', models.PositiveSmallIntegerField(default=0)),
-                ('status', models.CharField(choices=[('outstanding', 'Outstanding'), ('partially_paid', 'Partially paid'), ('paid', 'Paid'), ('voided', 'Voided')], db_index=True, default='outstanding', max_length=16)),
-                ('assessed_at', models.DateTimeField(default=django.utils.timezone.now)),
-                ('voided_at', models.DateTimeField(blank=True, null=True)),
-                ('void_reason', models.CharField(blank=True, max_length=200)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('assessed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='fines_assessed', to=settings.AUTH_USER_MODEL)),
-                ('loan', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, related_name='fine', to='circulation.loan')),
-                ('voided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='fines_voided', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("amount", models.DecimalField(decimal_places=2, max_digits=8)),
+                ("days_overdue", models.PositiveSmallIntegerField(default=0)),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("outstanding", "Outstanding"),
+                            ("partially_paid", "Partially paid"),
+                            ("paid", "Paid"),
+                            ("voided", "Voided"),
+                        ],
+                        db_index=True,
+                        default="outstanding",
+                        max_length=16,
+                    ),
+                ),
+                ("assessed_at", models.DateTimeField(default=django.utils.timezone.now)),
+                ("voided_at", models.DateTimeField(blank=True, null=True)),
+                ("void_reason", models.CharField(blank=True, max_length=200)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "assessed_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="fines_assessed",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "loan",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="fine",
+                        to="circulation.loan",
+                    ),
+                ),
+                (
+                    "voided_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="fines_voided",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'ordering': ['-assessed_at'],
+                "ordering": ["-assessed_at"],
             },
         ),
         migrations.CreateModel(
-            name='LibraryPolicy',
+            name="LibraryPolicy",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(default='Default policy', max_length=100)),
-                ('is_active', models.BooleanField(default=True)),
-                ('loan_days', models.PositiveSmallIntegerField(default=21, help_text='SAMPLE VALUE. Loan duration in days.')),
-                ('grace_days', models.PositiveSmallIntegerField(default=3, help_text='SAMPLE VALUE. Days after the due date before a fine accrues.')),
-                ('fine_per_day', models.DecimalField(decimal_places=2, default=Decimal('0.50'), help_text='SAMPLE VALUE. Fine per overdue day, in the policy currency.', max_digits=6)),
-                ('currency', models.CharField(default='USD', max_length=3)),
-                ('max_active_loans', models.PositiveSmallIntegerField(default=5, help_text='SAMPLE VALUE. Maximum simultaneous active loans per member.')),
-                ('reservation_hold_days', models.PositiveSmallIntegerField(default=7, help_text='SAMPLE VALUE. Days a reserved copy is held for pickup before expiring.')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("name", models.CharField(default="Default policy", max_length=100)),
+                ("is_active", models.BooleanField(default=True)),
+                (
+                    "loan_days",
+                    models.PositiveSmallIntegerField(
+                        default=21, help_text="SAMPLE VALUE. Loan duration in days."
+                    ),
+                ),
+                (
+                    "grace_days",
+                    models.PositiveSmallIntegerField(
+                        default=3,
+                        help_text="SAMPLE VALUE. Days after the due date before a fine accrues.",
+                    ),
+                ),
+                (
+                    "fine_per_day",
+                    models.DecimalField(
+                        decimal_places=2,
+                        default=Decimal("0.50"),
+                        help_text="SAMPLE VALUE. Fine per overdue day, in the policy currency.",
+                        max_digits=6,
+                    ),
+                ),
+                ("currency", models.CharField(default="USD", max_length=3)),
+                (
+                    "max_active_loans",
+                    models.PositiveSmallIntegerField(
+                        default=5,
+                        help_text="SAMPLE VALUE. Maximum simultaneous active loans per member.",
+                    ),
+                ),
+                (
+                    "reservation_hold_days",
+                    models.PositiveSmallIntegerField(
+                        default=7,
+                        help_text="SAMPLE VALUE. Days a reserved copy is held for pickup before expiring.",
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
             ],
             options={
-                'ordering': ['-is_active', 'name'],
-                'constraints': [models.UniqueConstraint(condition=models.Q(('is_active', True)), fields=('is_active',), name='finance_one_active_policy'), models.CheckConstraint(condition=models.Q(('loan_days__gte', 1)), name='finance_loan_days_positive'), models.CheckConstraint(condition=models.Q(('grace_days__gte', 0)), name='finance_grace_days_non_negative'), models.CheckConstraint(condition=models.Q(('fine_per_day__gt', 0)), name='finance_fine_per_day_positive'), models.CheckConstraint(condition=models.Q(('max_active_loans__gte', 1)), name='finance_max_active_loans_positive'), models.CheckConstraint(condition=models.Q(('reservation_hold_days__gte', 1)), name='finance_hold_days_positive')],
+                "ordering": ["-is_active", "name"],
+                "constraints": [
+                    models.UniqueConstraint(
+                        condition=models.Q(("is_active", True)),
+                        fields=("is_active",),
+                        name="finance_one_active_policy",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("loan_days__gte", 1)), name="finance_loan_days_positive"
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("grace_days__gte", 0)),
+                        name="finance_grace_days_non_negative",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("fine_per_day__gt", 0)),
+                        name="finance_fine_per_day_positive",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("max_active_loans__gte", 1)),
+                        name="finance_max_active_loans_positive",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("reservation_hold_days__gte", 1)),
+                        name="finance_hold_days_positive",
+                    ),
+                ],
             },
         ),
         migrations.CreateModel(
-            name='Payment',
+            name="Payment",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('amount', models.DecimalField(decimal_places=2, max_digits=8)),
-                ('method', models.CharField(choices=[('cash', 'Cash'), ('card', 'Card'), ('online', 'Online'), ('other', 'Other')], default='cash', max_length=16)),
-                ('reference', models.CharField(blank=True, max_length=100)),
-                ('submission_token', models.UUIDField(blank=True, editable=False, null=True, unique=True)),
-                ('is_reversal', models.BooleanField(default=False, editable=False)),
-                ('reason', models.CharField(blank=True, max_length=200)),
-                ('created_at', models.DateTimeField(auto_now_add=True, db_index=True)),
-                ('fine', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='payments', to='finance.fine')),
-                ('recorded_by', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='payments_recorded', to=settings.AUTH_USER_MODEL)),
-                ('reverses', models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='reversal_entry', to='finance.payment')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("amount", models.DecimalField(decimal_places=2, max_digits=8)),
+                (
+                    "method",
+                    models.CharField(
+                        choices=[
+                            ("cash", "Cash"),
+                            ("card", "Card"),
+                            ("online", "Online"),
+                            ("other", "Other"),
+                        ],
+                        default="cash",
+                        max_length=16,
+                    ),
+                ),
+                ("reference", models.CharField(blank=True, max_length=100)),
+                (
+                    "submission_token",
+                    models.UUIDField(blank=True, editable=False, null=True, unique=True),
+                ),
+                ("is_reversal", models.BooleanField(default=False, editable=False)),
+                ("reason", models.CharField(blank=True, max_length=200)),
+                ("created_at", models.DateTimeField(auto_now_add=True, db_index=True)),
+                (
+                    "fine",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="payments",
+                        to="finance.fine",
+                    ),
+                ),
+                (
+                    "recorded_by",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="payments_recorded",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "reverses",
+                    models.OneToOneField(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="reversal_entry",
+                        to="finance.payment",
+                    ),
+                ),
             ],
             options={
-                'ordering': ['-created_at'],
+                "ordering": ["-created_at"],
             },
         ),
         migrations.AddConstraint(
-            model_name='fine',
-            constraint=models.CheckConstraint(condition=models.Q(('amount__gt', 0)), name='finance_fine_amount_positive'),
+            model_name="fine",
+            constraint=models.CheckConstraint(
+                condition=models.Q(("amount__gt", 0)), name="finance_fine_amount_positive"
+            ),
         ),
         migrations.AddConstraint(
-            model_name='fine',
-            constraint=models.CheckConstraint(condition=models.Q(('status__in', ['outstanding', 'partially_paid', 'paid', 'voided'])), name='finance_fine_status_valid'),
+            model_name="fine",
+            constraint=models.CheckConstraint(
+                condition=models.Q(
+                    ("status__in", ["outstanding", "partially_paid", "paid", "voided"])
+                ),
+                name="finance_fine_status_valid",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='payment',
-            constraint=models.CheckConstraint(condition=models.Q(('amount__gt', 0)), name='finance_payment_amount_positive'),
+            model_name="payment",
+            constraint=models.CheckConstraint(
+                condition=models.Q(("amount__gt", 0)), name="finance_payment_amount_positive"
+            ),
         ),
         migrations.AddConstraint(
-            model_name='payment',
-            constraint=models.CheckConstraint(condition=models.Q(models.Q(('is_reversal', False), ('reverses__isnull', True)), models.Q(('is_reversal', True), ('reverses__isnull', False)), _connector='OR'), name='finance_reversal_consistency'),
+            model_name="payment",
+            constraint=models.CheckConstraint(
+                condition=models.Q(
+                    models.Q(("is_reversal", False), ("reverses__isnull", True)),
+                    models.Q(("is_reversal", True), ("reverses__isnull", False)),
+                    _connector="OR",
+                ),
+                name="finance_reversal_consistency",
+            ),
         ),
     ]

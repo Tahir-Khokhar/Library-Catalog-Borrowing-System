@@ -1,6 +1,5 @@
 """Issue/return service tests, including date boundaries and eligibility."""
 
-import datetime
 from datetime import timedelta
 
 from django.db import IntegrityError
@@ -13,7 +12,15 @@ from apps.circulation.models import Loan
 from apps.finance.models import Fine
 from apps.members.models import MemberStatus
 from core.exceptions import NotFoundError, ServiceError
-from tests.helpers import backdate_loan, get_policy, make_book, make_copy, make_loan, make_member, make_staff_user
+from tests.helpers import (
+    backdate_loan,
+    get_policy,
+    make_book,
+    make_copy,
+    make_loan,
+    make_member,
+    make_staff_user,
+)
 
 
 class IssueTests(TestCase):
@@ -52,8 +59,11 @@ class IssueTests(TestCase):
         staff = make_staff_user()
         with self.assertRaises(IntegrityError):
             Loan.objects.create(
-                copy=loan.copy, member=other, issued_by=staff,
-                issued_at=timezone.now(), due_on=timezone.localdate(),
+                copy=loan.copy,
+                member=other,
+                issued_by=staff,
+                issued_at=timezone.now(),
+                due_on=timezone.localdate(),
             )
 
     def test_suspended_member_rejected(self):
@@ -89,9 +99,7 @@ class IssueTests(TestCase):
             )
         spare_copy = make_copy(make_book())
         with self.assertRaises(ServiceError):
-            services.issue_book_copy(
-                copy_id=spare_copy.pk, member_id=member.pk, staff_user=staff
-            )
+            services.issue_book_copy(copy_id=spare_copy.pk, member_id=member.pk, staff_user=staff)
 
     def test_due_date_validation(self):
         member = make_member()
@@ -99,17 +107,22 @@ class IssueTests(TestCase):
         copy = make_copy(make_book())
         with self.assertRaises(ServiceError):
             services.issue_book_copy(
-                copy_id=copy.pk, member_id=member.pk, staff_user=staff,
+                copy_id=copy.pk,
+                member_id=member.pk,
+                staff_user=staff,
                 due_on=timezone.localdate() - timedelta(days=1),
             )
         with self.assertRaises(ServiceError):
             services.issue_book_copy(
-                copy_id=copy.pk, member_id=member.pk, staff_user=staff,
+                copy_id=copy.pk,
+                member_id=member.pk,
+                staff_user=staff,
                 due_on=timezone.localdate() + timedelta(days=365),
             )
 
     def test_issue_reserved_copy_for_other_member_rejected(self):
         staff = make_staff_user()
+        make_member()  # another member exists; only member_b below is targeted
         member_b = make_member()
         book = make_book(copies=1)
         copy = book.copies.first()
@@ -131,17 +144,20 @@ class IssueTests(TestCase):
         member = make_member()
         staff = make_staff_user()
         book = make_book(copies=2)
-        services.issue_book_copy(copy_id=book.copies.first().pk, member_id=member.pk, staff_user=staff)
+        services.issue_book_copy(
+            copy_id=book.copies.first().pk, member_id=member.pk, staff_user=staff
+        )
         book.refresh_from_db()
         self.assertEqual(book.borrow_count, 1)
 
 
 class ReturnTests(TestCase):
     def test_successful_return_sets_metadata(self):
-        staff = make_staff_user()
         returner = make_staff_user()
         loan = make_loan()
-        returned = services.return_book_copy(loan_id=loan.pk, staff_user=returner, note="spine creased")
+        returned = services.return_book_copy(
+            loan_id=loan.pk, staff_user=returner, note="spine creased"
+        )
         self.assertIsNotNone(returned.returned_at)
         self.assertEqual(returned.returned_by, returner)
         self.assertEqual(returned.return_note, "spine creased")
@@ -159,13 +175,9 @@ class ReturnTests(TestCase):
         loan = make_loan()
         # Attempt to stamp a return before the issue time must fail the DB check.
         with self.assertRaises(IntegrityError):
-            Loan.objects.filter(pk=loan.pk).update(
-                returned_at=loan.issued_at - timedelta(days=1)
-            )
+            Loan.objects.filter(pk=loan.pk).update(returned_at=loan.issued_at - timedelta(days=1))
 
     def test_overdue_return_assesses_fine(self):
-        from decimal import Decimal
-
         policy = get_policy()
         staff = make_staff_user()
         loan = make_loan()
@@ -173,7 +185,11 @@ class ReturnTests(TestCase):
         services.return_book_copy(loan_id=loan.pk, staff_user=staff)
         fine = Fine.objects.get(loan=loan)
         self.assertEqual(fine.days_overdue, 10 - policy.grace_days)
-        self.assertEqual(fine.amount, Decimal(f"{(10 - policy.grace_days) * policy.fine_per_day:.2f}"))
+        from decimal import Decimal
+
+        self.assertEqual(
+            fine.amount, Decimal(f"{(10 - policy.grace_days) * policy.fine_per_day:.2f}")
+        )
 
     def test_within_grace_return_produces_no_fine(self):
         policy = get_policy()
@@ -195,19 +211,19 @@ class DueDateBoundaryTests(TestCase):
 
     def _loan_due_on(self, year, month, day):
         loan = make_loan()
-        Loan.objects.filter(pk=loan.pk).update(due_on=datetime.date(year, month, day))
+        Loan.objects.filter(pk=loan.pk).update(due_on=__import__("datetime").date(year, month, day))
         loan.refresh_from_db()
         return loan
 
     def test_month_and_year_boundary(self):
         loan = self._loan_due_on(2025, 12, 31)
         # Simulate "today" by checking arithmetic directly on dates.
-        reference = datetime.date(2026, 1, 2)
+        reference = __import__("datetime").date(2026, 1, 2)
         self.assertEqual((reference - loan.due_on).days, 2)
 
     def test_leap_year_boundary(self):
-        reference = datetime.date(2024, 3, 1)
-        due = datetime.date(2024, 2, 28)
+        reference = __import__("datetime").date(2024, 3, 1)
+        due = __import__("datetime").date(2024, 2, 28)
         self.assertEqual((reference - due).days, 2)  # 2024-02-29 exists
 
     def test_localdate_is_timezone_aware(self):
@@ -216,7 +232,6 @@ class DueDateBoundaryTests(TestCase):
 
             aware = timezone.now().astimezone(ZoneInfo("America/New_York"))
             date_ny = timezone.localdate(aware)
-            date_utc = timezone.localdate()
             # Dates differ only across the local-midnight boundary; the call
             # must never raise or silently use naive datetimes.
-            self.assertIsInstance(date_ny, datetime.date)
+            self.assertIsInstance(date_ny, __import__("datetime").date)

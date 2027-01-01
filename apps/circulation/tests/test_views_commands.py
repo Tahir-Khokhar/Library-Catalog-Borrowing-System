@@ -9,7 +9,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.circulation.models import Loan, Reservation, ReservationStatus
-from tests.helpers import backdate_loan, get_policy, make_book, make_loan, make_member, make_staff_user, make_user
+from tests.helpers import (
+    backdate_loan,
+    get_policy,
+    make_book,
+    make_loan,
+    make_member,
+    make_staff_user,
+    make_user,
+)
 
 
 class StaffWorkflowPermissionTests(TestCase):
@@ -95,6 +103,7 @@ class ReturnFlowViewTests(TestCase):
     def test_overdue_return_redirects_to_fine(self):
         """Regression: overdue returns previously crashed the view when a fine
         was assessed (reverse OneToOne has no ``fine_id`` attribute)."""
+
         staff = make_staff_user()
         self.client.force_login(staff)
         loan = make_loan()
@@ -112,7 +121,9 @@ class ReturnFlowViewTests(TestCase):
         self.client.force_login(staff)
         loan = make_loan()
         self.client.post(reverse("loan-return", kwargs={"pk": loan.pk}), data={"note": ""})
-        response = self.client.post(reverse("loan-return", kwargs={"pk": loan.pk}), data={"note": ""}, follow=True)
+        response = self.client.post(
+            reverse("loan-return", kwargs={"pk": loan.pk}), data={"note": ""}, follow=True
+        )
         self.assertContains(response, "already been returned")
 
 
@@ -189,7 +200,6 @@ class ManagementCommandTests(TestCase):
 
         from apps.finance.models import Fine
 
-        staff = make_staff_user()
         loan = make_loan()
         backdate_loan(loan, issued_days_ago=40, due_days_ago=10)
         out = StringIO()
@@ -197,7 +207,9 @@ class ManagementCommandTests(TestCase):
         self.assertIn("Assessed 1", out.getvalue())
         fine = Fine.objects.get(loan=loan)
         policy = get_policy()
-        self.assertEqual(fine.amount, Decimal(f"{(10 - policy.grace_days) * policy.fine_per_day:.2f}"))
+        self.assertEqual(
+            fine.amount, Decimal(f"{(10 - policy.grace_days) * policy.fine_per_day:.2f}")
+        )
 
         # Re-running is safe and does not double-charge.
         call_command("assess_overdue_fines", stdout=StringIO())

@@ -6,9 +6,20 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 
+from apps.audit.services import (
+    BOOK_ARCHIVED,
+    BOOK_CREATED,
+    BOOK_RESTORED,
+    BOOK_UPDATED,
+    COPY_CREATED,
+    COPY_STATUS_CHANGED,
+    record_audit,
+)
 from apps.catalog.isbn import (
     isbn10_to_isbn13,
     isbn13_to_isbn10,
+)
+from apps.catalog.isbn import (
     normalize as normalize_isbn,
 )
 from apps.catalog.models import (
@@ -79,7 +90,7 @@ def _validate_and_complete_isbns(
                 messages.extend(field_messages)
         else:
             messages = list(exc.messages)
-        raise ServiceError("; ".join(messages), code="isbn")
+        raise ServiceError("; ".join(messages), code="isbn") from exc
     if isbn_10 and not isbn_13:
         isbn_13 = isbn10_to_isbn13(isbn_10)
     elif isbn_13 and not isbn_10:
@@ -113,6 +124,7 @@ def create_book(
     openlibrary_edition_id: str = "",
     copies: int = 0,
     condition: str = CopyCondition.GOOD,
+    actor=None,
 ) -> Book:
     """Create a book (with normalised/validated ISBNs) and optional copies."""
     isbn_10, isbn_13 = _validate_and_complete_isbns(isbn_10, isbn_13)
@@ -141,6 +153,7 @@ def create_book(
 
     for _ in range(max(0, int(copies or 0))):
         create_copy(book, condition=condition)
+    record_audit(action=BOOK_CREATED, actor=actor, obj=book, detail={"copies": copies})
     return book
 
 
@@ -158,6 +171,7 @@ def update_book(
     cover_url: str | None = None,
     isbn_10: str | None = None,
     isbn_13: str | None = None,
+    actor=None,
 ) -> Book:
     """Update book fields. Blank/None optional fields leave existing data intact."""
     isbn_10, isbn_13 = _validate_and_complete_isbns(isbn_10, isbn_13)
@@ -192,22 +206,35 @@ def update_book(
         objs = [c for c in (get_or_create_category(n) for n in categories) if c]
         book.categories.set(objs)
     book.refresh_from_db()
+    record_audit(action=BOOK_UPDATED, actor=actor, obj=book)
     return book
 
 
 @transaction.atomic
-def create_copy(book: Book, *, condition: str = CopyCondition.GOOD, notes: str = "") -> BookCopy:
+def create_copy(
+    book: Book,
+    *,
+    condition: str = CopyCondition.GOOD,
+    notes: str = "",
+    actor=None,
+) -> BookCopy:
     """Add one physical copy with the next free per-book copy number."""
     next_number = (book.copies.aggregate(n=Max("copy_number"))["n"] or 0) + 1
     if next_number > MAX_COPIES_PER_BOOK:
         raise ServiceError("This book has reached the maximum number of tracked copies.")
     copy = BookCopy(book=book, copy_number=next_number, condition=condition, notes=notes)
     copy.save()
+    record_audit(
+        action=COPY_CREATED,
+        actor=actor,
+        obj=copy,
+        detail={"book": book.title, "copy_number": next_number},
+    )
     return copy
 
 
 @transaction.atomic
-def set_copy_status(copy: BookCopy, status: str) -> BookCopy:
+def set_copy_status(copy: BookCopy, status: str, *, actor=None) -> BookCopy:
     """Move a copy into a staff-managed state (lost/maintenance/withdrawn).
 
     Circulation-managed states (available/on_loan/reserved) cannot be set by
@@ -223,24 +250,33 @@ def set_copy_status(copy: BookCopy, status: str) -> BookCopy:
         )
     if copy.status == CopyStatus.ON_LOAN:
         raise ServiceError("Return this copy before changing its status.")
+    previous = copy.status
     copy.status = status
     copy.full_clean()
     copy.save(update_fields=["status", "updated_at"])
+    record_audit(
+        action=COPY_STATUS_CHANGED,
+        actor=actor,
+        obj=copy,
+        detail={"from": previous, "to": status},
+    )
     return copy
 
 
 @transaction.atomic
-def archive_book(book: Book) -> Book:
+def archive_book(book: Book, *, actor=None) -> Book:
     """Remove a title from the public catalog without destroying history."""
     book.is_archived = True
     book.save(update_fields=["is_archived", "updated_at"])
+    record_audit(action=BOOK_ARCHIVED, actor=actor, obj=book)
     return book
 
 
 @transaction.atomic
-def restore_book(book: Book) -> Book:
+def restore_book(book: Book, *, actor=None) -> Book:
     book.is_archived = False
     book.save(update_fields=["is_archived", "updated_at"])
+    record_audit(action=BOOK_RESTORED, actor=actor, obj=book)
     return book
 
 
@@ -254,6 +290,7 @@ def find_book_by_isbn(isbn_10: str | None, isbn_13: str | None) -> Book | None:
     return None
 
 
+# Keep imported symbol referenced for API consumers doing their own IntegrityError handling.
 __all__ = [
     "create_book",
     "update_book",
@@ -268,3 +305,13 @@ __all__ = [
     "MAX_COPIES_PER_BOOK",
     "IntegrityError",
 ]
+
+
+def find_copy_by_barcode(barcode: str) -> BookCopy | None:
+    """Resolve a scanned/typed barcode to a physical copy (case-insensitive)."""
+    from apps.catalog.models import BookCopy as _BookCopy
+
+    cleaned = (barcode or "").strip().upper()
+    if not cleaned:
+        return None
+    return _BookCopy.objects.select_related("book").filter(barcode__iexact=cleaned).first()
