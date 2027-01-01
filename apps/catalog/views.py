@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView, TemplateView
 
-from apps.catalog import services
+from apps.catalog import ai_enrichment, services
 from apps.catalog.forms import BookCopyForm, BookForm, BookLookupForm, CopyStatusForm
 from apps.catalog.isbn import ISBNError
 from apps.catalog.models import Author, Book, BookCopy, Category, CopyStatus
+from apps.catalog.nl_search import looks_like_isbn, parse_query
 from apps.catalog.openlibrary import lookup_book_by_isbn
+from apps.catalog.qr import qr_png_bytes
 from apps.members.models import MemberProfile
+from apps.members.services import profile_for_user as services_profile_for_user
 from core.exceptions import ExternalServiceError, ServiceError
 
 PAGE_SIZE = 20
@@ -44,14 +48,17 @@ class BookListView(ListView):
         queryset = queryset.with_related().with_availability()
 
         q = (self.request.GET.get("q") or "").strip()
+        self._nl_notes = []
         if q:
-            queryset = queryset.filter(
-                Q(title__icontains=q)
-                | Q(subtitle__icontains=q)
-                | Q(authors__name__icontains=q)
-                | Q(isbn_13__icontains=q.replace("-", ""))
-                | Q(isbn_10__icontains=q.replace("-", ""))
-            ).distinct()
+            if looks_like_isbn(q):
+                queryset = queryset.filter(
+                    Q(isbn_13__icontains=q.replace("-", ""))
+                    | Q(isbn_10__icontains=q.replace("-", ""))
+                ).distinct()
+            else:
+                parsed = parse_query(q)
+                self._nl_notes = parsed.notes
+                queryset = self._apply_nl_query(queryset, q, parsed)
 
         category_id = self.request.GET.get("category")
         if category_id and category_id.isdigit():
@@ -66,18 +73,76 @@ class BookListView(ListView):
 
         return queryset.order_by("title")
 
+    def _apply_nl_query(self, queryset, raw_query, parsed):
+        """Apply the parsed natural-language query to real database rows.
+
+        Term matching keeps the original behaviour (title/subtitle/author/
+        ISBN icontains) extended with category and summary matching; every
+        structured part (years, availability, author) becomes a database
+        filter. Nothing is ever synthesised by the parser.
+        """
+        terms = parsed.terms or [raw_query.lower()]
+        for term in terms[:5]:
+            queryset = queryset.filter(
+                Q(title__icontains=term)
+                | Q(subtitle__icontains=term)
+                | Q(authors__name__icontains=term)
+                | Q(categories__name__icontains=term)
+                | Q(summary__icontains=term)
+            )
+        if parsed.year_from is not None:
+            queryset = queryset.filter(publication_year__gte=parsed.year_from)
+        if parsed.year_to is not None:
+            queryset = queryset.filter(publication_year__lte=parsed.year_to)
+        if parsed.author_name:
+            queryset = queryset.filter(authors__name__icontains=parsed.author_name)
+        if parsed.available_only:
+            queryset = queryset.filter(available_copies__gt=0)
+        return queryset.distinct()
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["search_query"] = self.request.GET.get("q", "")
-        context["selected_category"] = self.request.GET.get("category", "")
-        context["selected_author"] = self.request.GET.get("author", "")
-        context["available_only"] = self.request.GET.get("available") == "1"
-        context["show_archived"] = self.request.GET.get("archived") == "1"
+        params = self.request.GET
+        context["search_query"] = params.get("q", "")
+        context["nl_notes"] = getattr(self, "_nl_notes", [])
+        context["selected_category"] = params.get("category", "")
+        context["selected_author"] = params.get("author", "")
+        context["available_only"] = params.get("available") == "1"
+        context["show_archived"] = params.get("archived") == "1"
         context["categories"] = Category.objects.order_by("name")
         context["authors"] = Author.objects.order_by("name")
-        context["filter_params"] = self.request.GET.copy()
+        context["filter_params"] = params.copy()
         if "page" in context["filter_params"]:
             del context["filter_params"]["page"]
+
+        # Homepage sections (only when browsing, not while searching/filtering).
+        browsing = not (
+            params.get("q")
+            or params.get("category")
+            or params.get("author")
+            or params.get("available") == "1"
+            or params.get("archived") == "1"
+        )
+        context["show_hero"] = browsing
+        if browsing:
+            context["category_chips"] = (
+                Category.objects.filter(books__is_archived=False)
+                .annotate(live_books=Count("books", distinct=True))
+                .filter(live_books__gt=0)
+                .order_by("-live_books", "name")[:10]
+            )
+            context["popular_books"] = (
+                Book.objects.live()
+                .with_related()
+                .with_availability()
+                .order_by("-borrow_count", "title")[:6]
+            )
+            context["recent_books"] = (
+                Book.objects.live()
+                .with_related()
+                .with_availability()
+                .order_by("-created_at", "-id")[:6]
+            )
         return context
 
 
@@ -107,9 +172,7 @@ class BookDetailView(DetailView):
         context["member"] = member
         context["has_active_reservation"] = (
             member is not None
-            and book.reservations.filter(
-                member=member, status__in=["waiting", "ready"]
-            ).exists()
+            and book.reservations.filter(member=member, status__in=["waiting", "ready"]).exists()
         )
         context["can_reserve"] = (
             member is not None
@@ -216,6 +279,7 @@ class BookLookupView(PermissionRequiredMixin, FormView):
                 isbn_10=data.get("isbn_10") or None,
                 isbn_13=data.get("isbn_13") or None,
                 copies=data.get("initial_copies") or 0,
+                actor=request.user,
             )
         except ServiceError as exc:
             form.add_error(None, str(exc))
@@ -224,7 +288,7 @@ class BookLookupView(PermissionRequiredMixin, FormView):
                 self.template_name,
                 {"lookup_form": BookLookupForm(), "book_form": form, "is_create": True},
             )
-        messages.success(request, f"“{book.title}” was added to the catalog.")
+        messages.success(request, f“{book.title}” was added to the catalog.")
         return redirect("book-detail", pk=book.pk)
 
 
@@ -247,11 +311,14 @@ class BookUpdateView(PermissionRequiredMixin, TemplateView):
         book = self.get_book()
         form = BookForm(request.POST, instance=book)
         if not form.is_valid():
-            return render(request, self.template_name, {"form": form, "book": book, "is_create": False})
+            return render(
+                request, self.template_name, {"form": form, "book": book, "is_create": False}
+            )
         data = form.cleaned_data
         try:
             services.update_book(
                 book,
+                actor=request.user,
                 title=data["title"],
                 subtitle=data.get("subtitle") or "",
                 authors=_split(data.get("authors")),
@@ -265,9 +332,31 @@ class BookUpdateView(PermissionRequiredMixin, TemplateView):
             )
         except ServiceError as exc:
             form.add_error(None, str(exc))
-            return render(request, self.template_name, {"form": form, "book": book, "is_create": False})
+            return render(
+                request, self.template_name, {"form": form, "book": book, "is_create": False}
+            )
         messages.success(request, "Book details were saved.")
         return redirect("book-detail", pk=book.pk)
+
+
+class BookMetadataSuggestView(PermissionRequiredMixin, View):
+    """AI metadata suggestions for a book (staff only, JSON, never writes).
+
+    Suggestions are advisory: the form fills them in for librarian review,
+    and only saving the standard edit form changes the book.
+    """
+
+    permission_required = "catalog.change_book"
+
+    def post(self, request, pk, *args, **kwargs):
+        book = get_object_or_404(Book, pk=pk)
+        try:
+            suggestions = ai_enrichment.suggest_metadata(book=book, actor=request.user)
+        except ai_enrichment.EnrichmentNotConfiguredError as exc:
+            return JsonResponse({"state": "error", "message": str(exc)}, status=501)
+        except ai_enrichment.EnrichmentUnavailableError as exc:
+            return JsonResponse({"state": "error", "message": str(exc)}, status=503)
+        return JsonResponse({"state": "ok", "suggestions": suggestions})
 
 
 def _split(value: str | None) -> list[str]:
@@ -295,11 +384,11 @@ class BookArchiveView(StaffRequiredMixin, View):
     def post(self, request, pk, *args, **kwargs):
         book = get_object_or_404(Book, pk=pk)
         if book.is_archived:
-            services.restore_book(book)
-            messages.success(request, f"“{book.title}” was restored to the catalog.")
+            services.restore_book(book, actor=request.user)
+            messages.success(request, f“{book.title}” was restored to the catalog.")
             return redirect("book-detail", pk=book.pk)
-        services.archive_book(book)
-        messages.success(request, f"“{book.title}” was archived and hidden from the catalog.")
+        services.archive_book(book, actor=request.user)
+        messages.success(request, f“{book.title}” was archived and hidden from the catalog.")
         return redirect("book-detail", pk=book.pk)
 
 
@@ -311,8 +400,12 @@ class BookCopyCreateView(StaffRequiredMixin, View):
             messages.error(request, "Could not add the copy; check the form values.")
             return redirect("book-detail", pk=book.pk)
         try:
-            copy = services.create_copy(book, condition=form.cleaned_data["condition"],
-                                        notes=form.cleaned_data["notes"])
+            copy = services.create_copy(
+                book,
+                condition=form.cleaned_data["condition"],
+                notes=form.cleaned_data["notes"],
+                actor=request.user,
+            )
         except ServiceError as exc:
             messages.error(request, str(exc))
             return redirect("book-detail", pk=book.pk)
@@ -328,9 +421,60 @@ class CopyStatusUpdateView(StaffRequiredMixin, View):
             messages.error(request, "Invalid status change.")
             return redirect("book-detail", pk=copy.book_id)
         try:
-            services.set_copy_status(copy, form.cleaned_data["status"])
+            services.set_copy_status(copy, form.cleaned_data["status"], actor=request.user)
         except ServiceError as exc:
             messages.error(request, str(exc))
         else:
             messages.success(request, f"Copy #{copy.copy_number} status updated.")
         return redirect("book-detail", pk=copy.book_id)
+
+
+class CopyQRView(StaffRequiredMixin, View):
+    """PNG QR code encoding a copy's barcode (identifier only)."""
+
+    def get(self, request, pk, *args, **kwargs):
+        copy = get_object_or_404(BookCopy.objects.select_related("book"), pk=pk)
+        png = qr_png_bytes(copy.barcode)
+        response = HttpResponse(png, content_type="image/png")
+        response["Content-Disposition"] = f'inline; filename="qr-{copy.barcode}.png"'
+        return response
+
+
+class CopyLabelView(StaffRequiredMixin, TemplateView):
+    """Printable identification label for one physical copy."""
+
+    template_name = "catalog/copy_label.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["copy"] = get_object_or_404(
+            BookCopy.objects.select_related("book"), pk=self.kwargs["pk"]
+        )
+        return context
+
+
+class BookLabelsView(StaffRequiredMixin, TemplateView):
+    """Printable label sheet for every copy of a book."""
+
+    template_name = "catalog/book_labels.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        book = get_object_or_404(Book.objects.with_related(), pk=self.kwargs["pk"])
+        context["book"] = book
+        context["copies"] = book.copies.order_by("copy_number")
+        return context
+
+
+class MemberCardQRView(LoginRequiredMixin, View):
+    """QR of the logged-in member's own card number (login required; the QR
+    encodes the identifier only — no personal data)."""
+
+    def get(self, request, *args, **kwargs):
+        profile = services_profile_for_user(request.user)
+        if profile is None:
+            raise Http404("No member profile for this account.")
+        png = qr_png_bytes(profile.card_number, box_size=6)
+        response = HttpResponse(png, content_type="image/png")
+        response["Content-Disposition"] = 'inline; filename="my-card-qr.png"'
+        return response

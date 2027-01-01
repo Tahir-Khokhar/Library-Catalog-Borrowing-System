@@ -52,6 +52,10 @@ class LibraryPolicy(models.Model):
         default=7,
         help_text="SAMPLE VALUE. Days a reserved copy is held for pickup before expiring.",
     )
+    max_renewals = models.PositiveSmallIntegerField(
+        default=2,
+        help_text="SAMPLE VALUE. Maximum policy-approved renewals per loan.",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -76,6 +80,9 @@ class LibraryPolicy(models.Model):
             ),
             models.CheckConstraint(
                 check=Q(reservation_hold_days__gte=1), name="finance_hold_days_positive"
+            ),
+            models.CheckConstraint(
+                check=Q(max_renewals__lte=10), name="finance_max_renewals_range"
             ),
         ]
 
@@ -158,7 +165,9 @@ class Payment(models.Model):
 
     fine = models.ForeignKey(Fine, on_delete=models.PROTECT, related_name="payments")
     amount = models.DecimalField(max_digits=8, decimal_places=2)
-    method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
+    method = models.CharField(
+        max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.CASH
+    )
     reference = models.CharField(max_length=100, blank=True)
     # Idempotency: the payment form embeds a UUID; a double submit resolves to
     # the same row instead of charging twice.
