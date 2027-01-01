@@ -97,12 +97,17 @@ def issue_book_copy(*, copy_id: int, member_id: int, staff_user, due_on=None) ->
 
         reservation: Reservation | None = None
         if copy.status == CopyStatus.RESERVED:
+            # Copy-level guard: the member's READY reservation must reference
+            # THIS exact copy. A title-level check alone would let staff issue
+            # member B's held copy to member A, silently breaking B's hold and
+            # stranding the other held copy (external review, reproduced).
             reservation = (
                 Reservation.objects.select_for_update()
                 .filter(
                     book=copy.book,
                     member=member,
                     status=ReservationStatus.READY,
+                    fulfilled_copy=copy,
                 )
                 .first()
             )

@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.members import services
 from apps.members.models import EffectiveStatus, MemberProfile, MemberStatus
 from core.exceptions import ServiceError
-from tests.helpers import make_member, make_user
+from tests.helpers import make_member
 
 
 class CardNumberTests(TestCase):
@@ -57,21 +57,24 @@ class MembershipStateTests(TestCase):
 class RegistrationServiceTests(TestCase):
     def test_register_member_creates_user_and_profile(self):
         profile = services.register_member(
-            username="newmember", email="new@example.org", password="strong-pass-123",
-            first_name="New", last_name="Member",
+            username="newmember",
+            email="new@example.org",
+            password="strong-pass-123",
+            first_name="New",
+            last_name="Member",
         )
         self.assertEqual(profile.user.username, "newmember")
         self.assertTrue(profile.user.check_password("strong-pass-123"))
         self.assertEqual(profile.effective_status, EffectiveStatus.ACTIVE)
         # Default membership term is one year.
-        self.assertEqual(
-            profile.membership_expires_on, timezone.localdate() + timedelta(days=365)
-        )
+        self.assertEqual(profile.membership_expires_on, timezone.localdate() + timedelta(days=365))
 
     def test_duplicate_username_rejected(self):
         services.register_member(username="dup", email="a@example.org", password="strong-pass-123")
         with self.assertRaises(ServiceError):
-            services.register_member(username="dup", email="b@example.org", password="strong-pass-123")
+            services.register_member(
+                username="dup", email="b@example.org", password="strong-pass-123"
+            )
 
     def test_password_not_stored_in_plaintext(self):
         profile = services.register_member(
