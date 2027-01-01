@@ -10,7 +10,12 @@ from apps.circulation import services as circulation
 from apps.finance import services
 from apps.finance.models import Fine, FineStatus, LibraryPolicy, Payment
 from core.exceptions import ServiceError
-from tests.helpers import backdate_loan, get_policy, make_loan, make_staff_user
+from tests.helpers import (
+    backdate_loan,
+    get_policy,
+    make_loan,
+    make_staff_user,
+)
 
 
 class PolicyTests(TestCase):
@@ -43,21 +48,21 @@ class FineComputationTests(TestCase):
     def test_exact_boundary_day_counts(self):
         policy = get_policy()  # grace 3, rate 0.50
         cases = [
-            (date(2026, 1, 1), date(2026, 1, 4), 0),   # within grace
-            (date(2026, 1, 1), date(2026, 1, 5), 1),   # first chargeable day
-            (date(2025, 12, 31), date(2026, 1, 5), 2), # month/year boundary: 5 days late - 3 grace
+            (date(2026, 1, 1), date(2026, 1, 4), 0),  # within grace
+            (date(2026, 1, 1), date(2026, 1, 5), 1),  # first chargeable day
+            (date(2025, 12, 31), date(2026, 1, 5), 2),  # month/year boundary: 5 days late - 3 grace
             (date(2025, 12, 1), date(2025, 12, 31), 27),
         ]
         for due_on, as_of, expected_days in cases:
-            days, amount = services.compute_fine_amount(due_on=due_on, as_of_date=as_of, policy=policy)
+            days, amount = services.compute_fine_amount(
+                due_on=due_on, as_of_date=as_of, policy=policy
+            )
             self.assertEqual(days, expected_days, f"{due_on} → {as_of}")
             self.assertEqual(amount, Decimal(f"{expected_days * 0.50:.2f}"))
 
     def test_zero_rate_policy_not_allowed(self):
         with self.assertRaises(IntegrityError):
-            LibraryPolicy.objects.create(
-                name="Free", is_active=False, fine_per_day=Decimal("0.00")
-            )
+            LibraryPolicy.objects.create(name="Free", is_active=False, fine_per_day=Decimal("0.00"))
 
     def test_assessment_frozen_after_first_payment(self):
         staff = make_staff_user()
@@ -65,7 +70,9 @@ class FineComputationTests(TestCase):
         backdate_loan(loan, issued_days_ago=40, due_days_ago=10)
         services.assess_fine_for_loan(loan=loan, assessed_by=staff)
         fine = Fine.objects.get(loan=loan)
-        services.record_fine_payment(fine=fine, amount=Decimal("0.50"), method="cash", staff_user=staff)
+        services.record_fine_payment(
+            fine=fine, amount=Decimal("0.50"), method="cash", staff_user=staff
+        )
         # Loan gets even more overdue; assessment must NOT retroactively change it.
         backdate_loan(loan, issued_days_ago=60, due_days_ago=30)
         result = services.assess_fine_for_loan(loan=loan, assessed_by=staff)
@@ -97,10 +104,14 @@ class PaymentTests(TestCase):
     def test_partial_then_full_payment_updates_status(self):
         fine, staff = self._fined_loan()
         self.assertEqual(fine.status, FineStatus.OUTSTANDING)
-        services.record_fine_payment(fine=fine, amount=Decimal("1.00"), method="cash", staff_user=staff)
+        services.record_fine_payment(
+            fine=fine, amount=Decimal("1.00"), method="cash", staff_user=staff
+        )
         fine.refresh_from_db()
         self.assertEqual(fine.status, FineStatus.PARTIALLY_PAID)
-        services.record_fine_payment(fine=fine, amount=fine.outstanding_amount(), method="card", staff_user=staff)
+        services.record_fine_payment(
+            fine=fine, amount=fine.outstanding_amount(), method="card", staff_user=staff
+        )
         fine.refresh_from_db()
         self.assertEqual(fine.status, FineStatus.PAID)
         self.assertEqual(fine.outstanding_amount(), Decimal("0"))
@@ -124,10 +135,18 @@ class PaymentTests(TestCase):
         fine, staff = self._fined_loan()
         token = uuid.uuid4()
         first, created1 = services.record_fine_payment(
-            fine=fine, amount=Decimal("1.00"), method="cash", staff_user=staff, submission_token=token
+            fine=fine,
+            amount=Decimal("1.00"),
+            method="cash",
+            staff_user=staff,
+            submission_token=token,
         )
         second, created2 = services.record_fine_payment(
-            fine=fine, amount=Decimal("1.00"), method="cash", staff_user=staff, submission_token=token
+            fine=fine,
+            amount=Decimal("1.00"),
+            method="cash",
+            staff_user=staff,
+            submission_token=token,
         )
         self.assertTrue(created1)
         self.assertFalse(created2)
@@ -140,7 +159,9 @@ class PaymentTests(TestCase):
         fine, staff = self._fined_loan()
         services.record_fine_payment(fine=fine, amount=fine.amount, method="cash", staff_user=staff)
         with self.assertRaises(ServiceError):
-            services.record_fine_payment(fine=fine, amount=Decimal("0.01"), method="cash", staff_user=staff)
+            services.record_fine_payment(
+                fine=fine, amount=Decimal("0.01"), method="cash", staff_user=staff
+            )
 
 
 class ReversalTests(TestCase):
@@ -204,7 +225,9 @@ class VoidTests(TestCase):
         backdate_loan(loan, issued_days_ago=40, due_days_ago=10)
         circulation.return_book_copy(loan_id=loan.pk, staff_user=staff)
         fine = Fine.objects.get(loan=loan)
-        services.record_fine_payment(fine=fine, amount=Decimal("0.50"), method="cash", staff_user=staff)
+        services.record_fine_payment(
+            fine=fine, amount=Decimal("0.50"), method="cash", staff_user=staff
+        )
         with self.assertRaises(ServiceError):
             services.void_fine(fine=fine, reason="oops", staff_user=staff)
 
@@ -244,7 +267,9 @@ class PaymentModelConstraintsTests(TestCase):
 
     def test_payments_protected_from_fine_deletion(self):
         fine, staff = self._fined()
-        services.record_fine_payment(fine=fine, amount=Decimal("1.00"), method="cash", staff_user=staff)
+        services.record_fine_payment(
+            fine=fine, amount=Decimal("1.00"), method="cash", staff_user=staff
+        )
         from django.db.models import ProtectedError
 
         with self.assertRaises(ProtectedError):
