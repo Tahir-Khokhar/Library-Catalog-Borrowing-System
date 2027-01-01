@@ -35,6 +35,9 @@ class Loan(models.Model):
         related_name="loans_returned",
     )
     return_note = models.CharField(max_length=200, blank=True)
+    # Number of policy-approved renewals; incremented only by the renewal
+    # service. Checked against LibraryPolicy.max_renewals.
+    renewals_count = models.PositiveSmallIntegerField(default=0)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -55,6 +58,10 @@ class Loan(models.Model):
             models.CheckConstraint(
                 check=Q(returned_at__isnull=True) | Q(returned_at__gte=models.F("issued_at")),
                 name="circulation_return_not_before_issue",
+            ),
+            models.CheckConstraint(
+                check=Q(renewals_count__gte=0) & Q(renewals_count__lte=10),
+                name="circulation_renewals_count_range",
             ),
         ]
 
@@ -98,9 +105,7 @@ class Reservation(models.Model):
     """A member's place in the FIFO queue for a title."""
 
     book = models.ForeignKey(Book, on_delete=models.PROTECT, related_name="reservations")
-    member = models.ForeignKey(
-        MemberProfile, on_delete=models.PROTECT, related_name="reservations"
-    )
+    member = models.ForeignKey(MemberProfile, on_delete=models.PROTECT, related_name="reservations")
     status = models.CharField(
         max_length=16,
         choices=ReservationStatus.choices,

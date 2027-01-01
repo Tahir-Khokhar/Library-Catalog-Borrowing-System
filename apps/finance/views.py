@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import uuid
-
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Q
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic import DetailView, ListView
 
@@ -17,14 +16,6 @@ from apps.finance.models import Fine, FineStatus, Payment
 from core.exceptions import ServiceError
 
 PAGE_SIZE = 25
-
-
-def fine_member_filter(q: str):
-    return (
-        Q(loan__member__user__username__icontains=q)
-        | Q(loan__member__card_number__icontains=q)
-        | Q(loan__copy__book__title__icontains=q)
-    )
 
 
 class FineListView(StaffRequiredMixin, ListView):
@@ -48,6 +39,14 @@ class FineListView(StaffRequiredMixin, ListView):
         context["statuses"] = FineStatus.choices
         context["search_query"] = self.request.GET.get("q", "")
         return context
+
+
+def fine_member_filter(q: str):
+    return (
+        Q(loan__member__user__username__icontains=q)
+        | Q(loan__member__card_number__icontains=q)
+        | Q(loan__copy__book__title__icontains=q)
+    )
 
 
 class FineDetailView(StaffRequiredMixin, DetailView):
@@ -134,17 +133,25 @@ class PaymentReverseView(StaffRequiredMixin, View):
         return redirect("fine-detail", pk=reversal.fine_id)
 
 
-class PaymentReceiptView(StaffRequiredMixin, DetailView):
-    """Printable receipt for one ledger entry (never edited afterwards)."""
+class PaymentReceiptView(LoginRequiredMixin, DetailView):
+    """Printable receipt for one ledger entry (never edited afterwards).
+
+    Access: the member who owes the fine, or library staff. Other members get
+    a 404 that does not confirm the receipt's existence.
+    """
 
     model = Payment
     template_name = "finance/payment_receipt.html"
     context_object_name = "payment"
 
     def get_queryset(self):
-        return Payment.objects.select_related(
+        user = self.request.user
+        queryset = Payment.objects.select_related(
             "fine__loan__copy__book", "fine__loan__member__user", "recorded_by", "reverses"
         )
+        if user.is_staff:
+            return queryset
+        return queryset.filter(fine__loan__member__user=user)
 
 
 class FinesAssessView(StaffRequiredMixin, View):

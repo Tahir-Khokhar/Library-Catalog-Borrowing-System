@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}AI Library Assistant{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>AI Library Assistant</h1>
+  <p class="muted">Ask about the catalog, borrowing rules, or your own loans, reservations and fines.</p>
+</div>
+
+<div class="assistant-card" id="assistant-root"
+     data-max-chars="{{ max_chars }}"
+     data-configured="{% if ai_configured %}1{% else %}0{% endif %}">
+  {% if not ai_configured %}
+    <div class="empty-state">
+      <p><strong>The AI assistant is not configured on this deployment.</strong></p>
+      <p class="muted">Set <code>ZAI_API_KEY</code> in the environment and reload. Everything else in the library keeps working normally.</p>
+    </div>
+  {% else %}
+    <div id="chat-log" class="chat-log" aria-live="polite" aria-label="Conversation">
+      {% if not history %}
+        <div class="empty-state" id="chat-empty">
+          <p>Try asking things like:</p>
+          <ul class="suggestion-list">
+            <li><button type="button" class="btn btn-ghost suggestion">Recommend books for learning Python</button></li>
+            <li><button type="button" class="btn btn-ghost suggestion">When is my borrowed book due?</button></li>
+            <li><button type="button" class="btn btn-ghost suggestion">What are the borrowing rules?</button></li>
+            <li><button type="button" class="btn btn-ghost suggestion">What reservations are ready for me to pick up?</button></li>
+          </ul>
+        </div>
+      {% else %}
+        {% for turn in history %}
+          <div class="chat-message {{ turn.role }}">
+            <span class="chat-who">{% if turn.role == "user" %}You{% else %}Assistant{% endif %}</span>
+            <p>{{ turn.content }}</p>
+          </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+
+    <div id="chat-error" class="alert alert-danger hidden" role="alert">
+      <span id="chat-error-text"></span>
+      <button type="button" id="chat-retry" class="btn btn-ghost">Retry</button>
+    </div>
+
+    <form id="chat-form" class="chat-input-row">
+      {% csrf_token %}
+      <label for="chat-input" class="visually-hidden">Your question</label>
+      <textarea id="chat-input" name="message" rows="2" maxlength="{{ max_chars }}"
+                placeholder="e.g. Recommend beginner books for machine learning" required></textarea>
+      <button type="submit" class="btn btn-primary" id="chat-send">Send</button>
+      <button type="button" class="btn btn-ghost" id="chat-reset">New conversation</button>
+    </form>
+    <p class="muted chat-note">The assistant reads live library data and only your own records. It cannot issue, return or renew books for you. Answers are AI-generated — double-check anything important in the app itself.</p>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  var root = document.getElementById("assistant-root");
+  if (!root || root.dataset.configured !== "1") return;
+  var log = document.getElementById("chat-log");
+  var form = document.getElementById("chat-form");
+  var input = document.getElementById("chat-input");
+  var send = document.getElementById("chat-send");
+  var resetBtn = document.getElementById("chat-reset");
+  var errorBox = document.getElementById("chat-error");
+  var errorText = document.getElementById("chat-error-text");
+  var retryBtn = document.getElementById("chat-retry");
+  var lastQuestion = "";
+
+  function addMessage(role, text) {
+    var empty = document.getElementById("chat-empty");
+    if (empty) empty.remove();
+    var wrap = document.createElement("div");
+    wrap.className = "chat-message " + role;
+    var who = document.createElement("span");
+    who.className = "chat-who";
+    who.textContent = role === "user" ? "You" : "Assistant";
+    var p = document.createElement("p");
+    p.textContent = text;  // textContent, never innerHTML: AI output is untrusted
+    wrap.appendChild(who);
+    wrap.appendChild(p);
+    log.appendChild(wrap);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function setLoading(on) {
+    send.disabled = on;
+    input.disabled = on;
+    send.textContent = on ? "Thinking…" : "Send";
+  }
+
+  function showError(message) {
+    errorText.textContent = message;
+    errorBox.classList.remove("hidden");
+    if (lastQuestion) retryBtn.classList.remove("hidden");
+  }
+
+  function clearError() {
+    errorBox.classList.add("hidden");
+  }
+
+  function historyFromDom() {
+    var messages = [];
+    log.querySelectorAll(".chat-message").forEach(function (el) {
+      var role = el.classList.contains("user") ? "user" : "assistant";
+      var p = el.querySelector("p");
+      if (p) messages.push({ role: role, content: p.textContent });
+    });
+    return messages.slice(-16);
+  }
+
+  function sendQuestion(question) {
+    if (!question) return;
+    lastQuestion = question;
+    clearError();
+    addMessage("user", question);
+    setLoading(true);
+    fetch("{% url 'assistant:chat-api' %}", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": form.querySelector("[name=csrfmiddlewaretoken]").value
+      },
+      body: JSON.stringify({ message: question, history: historyFromDom().slice(0, -1) })
+    })
+      .then(function (resp) {
+        return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+      })
+      .then(function (result) {
+        setLoading(false);
+        if (result.ok && result.data.state === "ok") {
+          addMessage("assistant", result.data.answer);
+          input.value = "";
+        } else {
+          showError(result.data.message || "Something went wrong. Please try again.");
+        }
+      })
+      .catch(function () {
+        setLoading(false);
+        showError("Network problem — please check your connection and retry.");
+      });
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    sendQuestion((input.value || "").trim());
+  });
+
+  retryBtn.addEventListener("click", function () { sendQuestion(lastQuestion); });
+
+  resetBtn.addEventListener("click", function () {
+    fetch("{% url 'assistant:chat-clear' %}", {
+      method: "POST",
+      headers: { "X-CSRFToken": form.querySelector("[name=csrfmiddlewaretoken]").value }
+    }).then(function () {
+      log.innerHTML = "";
+      var empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.id = "chat-empty";
+      empty.innerHTML = "<p>Conversation cleared. Ask a new question.</p>";
+      log.appendChild(empty);
+      clearError();
+      input.value = "";
+      input.focus();
+    });
+  });
+
+  document.querySelectorAll(".suggestion").forEach(function (button) {
+    button.addEventListener("click", function () { sendQuestion(button.textContent); });
+  });
+})();
+</script>
+{% endblock %}

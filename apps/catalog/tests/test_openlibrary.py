@@ -53,10 +53,12 @@ class LookupTests(TestCase):
         self.assertFalse(result["found"])
 
     def test_invalid_isbn_raises_isbn_error_without_network(self):
-        with patch("apps.catalog.openlibrary._fetch_json") as fetch:
-            with self.assertRaises(ISBNError):
-                openlibrary.lookup_book_by_isbn("not-an-isbn")
-            fetch.assert_not_called()
+        with (
+            patch("apps.catalog.openlibrary._fetch_json") as fetch,
+            self.assertRaises(ISBNError),
+        ):
+            openlibrary.lookup_book_by_isbn("not-an-isbn")
+        fetch.assert_not_called()
 
     @patch("apps.catalog.openlibrary._fetch_json")
     def test_cache_hit_skips_network(self, fetch):
@@ -104,7 +106,9 @@ class LookupTests(TestCase):
 
     @patch("apps.catalog.openlibrary._fetch_json")
     def test_http_429_message_is_actionable(self, fetch):
-        fetch.side_effect = ExternalServiceError("Open Library rate limit reached; try again shortly.")
+        fetch.side_effect = ExternalServiceError(
+            "Open Library rate limit reached; try again shortly."
+        )
         try:
             openlibrary.lookup_book_by_isbn(ISBN13)
         except ExternalServiceError as exc:
@@ -150,9 +154,11 @@ class LookupTests(TestCase):
             def read(self, n=-1):
                 return b"x" * (openlibrary._MAX_RESPONSE_BYTES + 10)
 
-        with patch("urllib.request.urlopen", return_value=R()):
-            with self.assertRaises(ExternalServiceError):
-                openlibrary._fetch_json(f"ISBN:{ISBN13}", timeout=1)
+        with (
+            patch("urllib.request.urlopen", return_value=R()),
+            self.assertRaises(ExternalServiceError),
+        ):
+            openlibrary._fetch_json(f"ISBN:{ISBN13}", timeout=1)
 
     def test_fetch_json_rejects_non_json_body(self):
         class R:
@@ -167,6 +173,8 @@ class LookupTests(TestCase):
             def read(self, n=-1):
                 return b"<html>not json</html>"
 
-        with patch("urllib.request.urlopen", return_value=R()):
-            with self.assertRaises(ExternalServiceError):
-                openlibrary._fetch_json(f"ISBN:{ISBN13}", timeout=1)
+        with (
+            patch("urllib.request.urlopen", return_value=R()),
+            self.assertRaises(ExternalServiceError),
+        ):
+            openlibrary._fetch_json(f"ISBN:{ISBN13}", timeout=1)
