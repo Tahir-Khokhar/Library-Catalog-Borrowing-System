@@ -196,7 +196,8 @@ class CopyManagementTests(TestCase):
         member_user = make_user()
         self.client.force_login(member_user)
         response = self.client.post(
-            reverse("book-copies-add", kwargs={"pk": book.pk}), data={"condition": "new", "notes": ""}
+            reverse("book-copies-add", kwargs={"pk": book.pk}),
+            data={"condition": "new", "notes": ""},
         )
         self.assertEqual(response.status_code, 403)
         self.assertEqual(book.copies.count(), 1)
@@ -213,7 +214,9 @@ class CopyManagementTests(TestCase):
         copy = make_copy(make_book())
         self.client.force_login(staff)
         response = self.client.post(
-            reverse("copy-status", kwargs={"pk": copy.pk}), data={"status": "available"}, follow=True
+            reverse("copy-status", kwargs={"pk": copy.pk}),
+            data={"status": "available"},
+            follow=True,
         )
         self.assertContains(response, "Invalid status change")
         self.assertEqual(BookCopy.objects.get(pk=copy.pk).status, "available")

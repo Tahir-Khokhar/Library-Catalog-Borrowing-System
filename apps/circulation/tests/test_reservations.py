@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.catalog.models import CopyStatus
 from apps.circulation import services
 from apps.circulation.models import Reservation, ReservationStatus
-from core.exceptions import NotFoundError, ServiceError
+from core.exceptions import ServiceError
 from tests.helpers import get_policy, make_book, make_loan, make_member, make_staff_user
 
 
@@ -99,7 +99,9 @@ class AllocationOnReturnTests(TestCase):
         copy.refresh_from_db()
         policy = get_policy()
         self.assertEqual(r_first.status, ReservationStatus.READY)
-        self.assertEqual(r_first.pickup_deadline, r_first.ready_at + timedelta(days=policy.reservation_hold_days))
+        self.assertEqual(
+            r_first.pickup_deadline, r_first.ready_at + timedelta(days=policy.reservation_hold_days)
+        )
         self.assertEqual(r_second.status, ReservationStatus.WAITING)
         self.assertEqual(copy.status, CopyStatus.RESERVED)
         self.assertEqual(r_first.fulfilled_copy, copy)
@@ -196,6 +198,7 @@ class CancelTests(TestCase):
         owner = make_member()
         stranger = make_member()
         reservation = services.create_reservation(book_id=book.pk, member=owner)
+        from core.exceptions import NotFoundError
 
         with self.assertRaises(NotFoundError):
             services.cancel_reservation(reservation_id=reservation.pk, actor_member=stranger)

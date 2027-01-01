@@ -7,8 +7,18 @@ from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.audit.services import (
+    FINE_ASSESSED,
+    FINE_UPDATED,
+    FINE_VOIDED,
+    PAYMENT_RECORDED,
+    PAYMENT_REVERSED,
+    record_audit,
+)
 from apps.circulation.models import Loan
 from apps.finance.models import Fine, FineStatus, LibraryPolicy, Payment
+from apps.notifications.services import send_fine_notice
+from core.db_locks import lock_row, retry_on_sqlite_lock
 from core.exceptions import ServiceError
 
 TWO_PLACES = Decimal("0.01")
@@ -26,9 +36,7 @@ def get_active_policy() -> LibraryPolicy:
     return policy
 
 
-def compute_fine_amount(
-    *, due_on, as_of_date, policy: LibraryPolicy
-) -> tuple[int, Decimal]:
+def compute_fine_amount(*, due_on, as_of_date, policy: LibraryPolicy) -> tuple[int, Decimal]:
     """Overdue days (past the grace period) and the fine amount at ``as_of_date``.
 
     Pure date arithmetic on timezone-aware-derived local dates; returns
@@ -42,10 +50,9 @@ def compute_fine_amount(
     return chargeable, amount
 
 
+@retry_on_sqlite_lock()
 @transaction.atomic
-def assess_fine_for_loan(
-    *, loan: Loan, as_of_date=None, assessed_by=None
-) -> Fine | None:
+def assess_fine_for_loan(*, loan: Loan, as_of_date=None, assessed_by=None) -> Fine | None:
     """Create or (re-)assess the fine for one loan.
 
     Semantics:
@@ -63,13 +70,22 @@ def assess_fine_for_loan(
 
     fine = Fine.objects.filter(loan=loan).first()
     if fine is None:
-        return Fine.objects.create(
+        fine = Fine.objects.create(
             loan=loan,
             amount=amount,
             days_overdue=days,
             assessed_by=assessed_by,
             assessed_at=timezone.now(),
         )
+        record_audit(
+            action=FINE_ASSESSED,
+            actor=assessed_by,
+            obj=fine,
+            detail={"amount": str(amount), "days_overdue": days},
+        )
+        # Notify the member once the assessing transaction commits.
+        transaction.on_commit(lambda pk=fine.pk: send_fine_notice(pk))
+        return fine
     if fine.status in (FineStatus.PAID, FineStatus.VOIDED, FineStatus.PARTIALLY_PAID):
         return fine
     if amount > fine.amount:
@@ -77,7 +93,15 @@ def assess_fine_for_loan(
         fine.days_overdue = max(fine.days_overdue, days)
         fine.assessed_at = timezone.now()
         fine.assessed_by = assessed_by or fine.assessed_by
-        fine.save(update_fields=["amount", "days_overdue", "assessed_at", "assessed_by", "updated_at"])
+        fine.save(
+            update_fields=["amount", "days_overdue", "assessed_at", "assessed_by", "updated_at"]
+        )
+        record_audit(
+            action=FINE_UPDATED,
+            actor=assessed_by,
+            obj=fine,
+            detail={"amount": str(amount), "days_overdue": days},
+        )
     return fine
 
 
@@ -112,14 +136,14 @@ def _refresh_fine_status(fine: Fine) -> None:
 def _parse_amount(value) -> Decimal:
     try:
         amount = Decimal(str(value)).quantize(TWO_PLACES)
-    except (InvalidOperation, TypeError, ValueError):
-        raise ServiceError("Payment amount must be a valid number.")
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ServiceError("Payment amount must be a valid number.") from exc
     if amount <= 0:
         raise ServiceError("Payment amount must be greater than zero.")
     return amount
 
 
-@transaction.atomic
+@retry_on_sqlite_lock()
 def record_fine_payment(
     *,
     fine: Fine,
@@ -136,9 +160,11 @@ def record_fine_payment(
     * ``submission_token`` gives duplicate-submission protection: a replay
       returns the original payment with ``created=False`` instead of a second
       charge.
-    * The fine row is locked for the duration, serialising concurrent
-      payments on PostgreSQL. On SQLite the database-level single-writer
-      lock provides the equivalent guarantee.
+    * The fine row is write-locked FIRST (value-neutral update), so competing
+      submissions queue on SQLite's busy timeout and then re-read the fresh
+      outstanding balance -- two submissions can never jointly overpay. The
+      unique ``submission_token`` additionally collapses duplicate submits of
+      the same form to a single payment.
     """
     if submission_token:
         existing = Payment.objects.filter(submission_token=submission_token).first()
@@ -147,38 +173,53 @@ def record_fine_payment(
 
     amount = _parse_amount(amount)
 
-    locked_fine = Fine.objects.select_for_update().get(pk=fine.pk)
-    if locked_fine.status == FineStatus.VOIDED:
-        raise ServiceError("This fine has been voided and cannot accept payments.")
-    outstanding = locked_fine.outstanding_amount()
-    if amount > outstanding:
-        raise ServiceError(
-            f"Payment exceeds the outstanding balance of {outstanding}."
-        )
+    with transaction.atomic():
+        # First statement: take the writer lock on the fine row.
+        lock_row(Fine.objects.filter(pk=fine.pk))
+        locked_fine = Fine.objects.select_for_update().get(pk=fine.pk)
+        if locked_fine.status == FineStatus.VOIDED:
+            raise ServiceError("This fine has been voided and cannot accept payments.")
+        outstanding = locked_fine.outstanding_amount()
+        if amount > outstanding:
+            raise ServiceError(f"Payment exceeds the outstanding balance of {outstanding}.")
 
-    payment = Payment.objects.create(
-        fine=locked_fine,
-        amount=amount,
-        method=method,
-        reference=(reference or "")[:100],
-        submission_token=submission_token,
-        recorded_by=staff_user,
+        payment = Payment.objects.create(
+            fine=locked_fine,
+            amount=amount,
+            method=method,
+            reference=(reference or "")[:100],
+            submission_token=submission_token,
+            recorded_by=staff_user,
+        )
+        _refresh_fine_status(locked_fine)
+    record_audit(
+        action=PAYMENT_RECORDED,
+        actor=staff_user,
+        obj=payment,
+        detail={"fine": fine.pk, "amount": str(amount), "method": method},
     )
-    _refresh_fine_status(locked_fine)
     return payment, True
 
 
+@retry_on_sqlite_lock()
 @transaction.atomic
 def reverse_payment(*, payment: Payment, reason: str, staff_user) -> Payment:
-    """Append an auditable reversal row. Original rows are never mutated."""
+    """Append an auditable reversal row. Original rows are never mutated.
+
+    Concurrency: the fine row is write-locked first so two simultaneous
+    reversals of one payment serialise; the loser sees the existing reversal
+    and receives the normal error.
+    """
     if payment.is_reversal:
         raise ServiceError("A reversal entry cannot be reversed again.")
-    if Payment.objects.filter(reverses=payment).exists():
-        raise ServiceError("This payment has already been reversed.")
     if not (reason or "").strip():
         raise ServiceError("A reason is required for a payment reversal.")
 
+    lock_row(Fine.objects.filter(pk=payment.fine_id))
     locked_fine = Fine.objects.select_for_update().get(pk=payment.fine_id)
+    if Payment.objects.filter(reverses=payment).exists():
+        raise ServiceError("This payment has already been reversed.")
+
     reversal = Payment.objects.create(
         fine=locked_fine,
         amount=payment.amount,
@@ -189,12 +230,25 @@ def reverse_payment(*, payment: Payment, reason: str, staff_user) -> Payment:
         recorded_by=staff_user,
     )
     _refresh_fine_status(locked_fine)
+    record_audit(
+        action=PAYMENT_REVERSED,
+        actor=staff_user,
+        obj=reversal,
+        detail={"reversed_payment": payment.pk, "reason": (reason or "")[:100]},
+    )
     return reversal
 
 
+@retry_on_sqlite_lock()
 @transaction.atomic
 def void_fine(*, fine: Fine, reason: str, staff_user) -> Fine:
-    """Void a fine with no payments. Fines with payments need reversals first."""
+    """Void a fine with no payments. Fines with payments need reversals first.
+
+    Concurrency: the fine row is write-locked first, so a void racing a
+    payment serialises -- whichever lands first, the other re-reads fresh
+    state and either voids an unpaid fine or is correctly rejected.
+    """
+    lock_row(Fine.objects.filter(pk=fine.pk))
     locked_fine = Fine.objects.select_for_update().get(pk=fine.pk)
     if locked_fine.status == FineStatus.VOIDED:
         return locked_fine
@@ -208,6 +262,12 @@ def void_fine(*, fine: Fine, reason: str, staff_user) -> Fine:
     locked_fine.void_reason = (reason or "")[:200]
     locked_fine.save(
         update_fields=["status", "voided_at", "voided_by", "void_reason", "updated_at"]
+    )
+    record_audit(
+        action=FINE_VOIDED,
+        actor=staff_user,
+        obj=locked_fine,
+        detail={"reason": (reason or "")[:100]},
     )
     return locked_fine
 

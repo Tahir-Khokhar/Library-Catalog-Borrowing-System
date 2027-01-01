@@ -20,15 +20,25 @@ import logging
 from django.conf import settings
 from django.db import transaction
 
+from apps.audit.services import IMPORT_COMMITTED, record_audit
 from apps.catalog import services as catalog_services
-from apps.catalog.isbn import ISBNError, normalize as normalize_isbn, parse as parse_isbn
-from apps.catalog.models import Book
+from apps.catalog.isbn import ISBNError
+from apps.catalog.isbn import normalize as normalize_isbn
+from apps.catalog.isbn import parse as parse_isbn
 from apps.imports.models import ImportBatch
 from core.exceptions import ServiceError
 
 logger = logging.getLogger("library.imports")
 
-EXPECTED_HEADERS = ["title", "isbn", "author", "publisher", "category", "publication_year", "copies"]
+EXPECTED_HEADERS = [
+    "title",
+    "isbn",
+    "author",
+    "publisher",
+    "category",
+    "publication_year",
+    "copies",
+]
 MAX_TITLE_LENGTH = 200
 MAX_NAME_LENGTH = 200
 MAX_CATEGORY_LENGTH = 100
@@ -40,15 +50,15 @@ def _decode_upload(uploaded_file) -> str:
     max_bytes = settings.IMPORT_MAX_FILE_BYTES
     data = uploaded_file.read(max_bytes + 1)
     if len(data) > max_bytes:
-        raise ServiceError(
-            f"File is too large (limit {max_bytes // 1024} KiB).", code="file_size"
-        )
+        raise ServiceError(f"File is too large (limit {max_bytes // 1024} KiB).", code="file_size")
     if not data:
         raise ServiceError("The uploaded file is empty.", code="empty")
     try:
         text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise ServiceError("File must be UTF-8 encoded (with or without BOM).", code="encoding")
+    except UnicodeDecodeError as exc:
+        raise ServiceError(
+            "File must be UTF-8 encoded (with or without BOM).", code="encoding"
+        ) from exc
     if "\x00" in text:
         raise ServiceError("File appears to be binary; a UTF-8 CSV is required.", code="encoding")
     return text
@@ -60,8 +70,8 @@ def _parse_year(value: str) -> int | None:
         return None
     try:
         year = int(value)
-    except ValueError:
-        raise ValueError(f"publication_year {value!r} is not a number")
+    except ValueError as exc:
+        raise ValueError(f"publication_year {value!r} is not a number") from exc
     if year < YEAR_MIN or year > YEAR_MAX:
         raise ValueError(f"publication_year must be between {YEAR_MIN} and {YEAR_MAX}")
     return year
@@ -73,8 +83,8 @@ def _parse_copies(value: str) -> int:
         return 0
     try:
         copies = int(value)
-    except ValueError:
-        raise ValueError(f"copies {value!r} is not a number")
+    except ValueError as exc:
+        raise ValueError(f"copies {value!r} is not a number") from exc
     if copies < 0 or copies > MAX_COPIES_PER_ROW:
         raise ValueError(f"copies must be between 0 and {MAX_COPIES_PER_ROW}")
     return copies
@@ -114,51 +124,10 @@ def parse_and_validate(text: str) -> dict:
     seen_isbns: set[str] = set()
 
     for line_no, raw in enumerate(data_rows, start=2):
-        if not raw or not any(cell.strip() for cell in raw):
+        if not raw or not any(value.strip() for value in raw):
             skipped += 1
             continue
-
-        def cell(name: str) -> str:
-            position = idx[name]
-            return raw[position].strip() if position < len(raw) else ""
-
-        errors: list[str] = []
-        row: dict = {"row": line_no}
-
-        title = cell("title")[:MAX_TITLE_LENGTH]
-        if not title:
-            errors.append("title is required")
-        row["title"] = title
-
-        isbn_10 = isbn_13 = None
-        raw_isbn = normalize_isbn(cell("isbn"))
-        if raw_isbn:
-            try:
-                pair = parse_isbn(raw_isbn)
-                isbn_10, isbn_13 = pair["isbn10"], pair["isbn13"]
-                if isbn_13 in seen_isbns:
-                    errors.append(f"duplicate ISBN {raw_isbn} within this file")
-                else:
-                    seen_isbns.add(isbn_13)
-            except ISBNError as exc:
-                errors.append(str(exc))
-        row["isbn_10"], row["isbn_13"] = isbn_10, isbn_13
-
-        row["authors"] = [name[:MAX_NAME_LENGTH] for name in _split_semis(cell("author"))]
-        row["publisher"] = cell("publisher")[:MAX_NAME_LENGTH] or None
-        row["categories"] = [name[:MAX_CATEGORY_LENGTH] for name in _split_semis(cell("category"))]
-
-        try:
-            row["publication_year"] = _parse_year(cell("publication_year"))
-        except ValueError as exc:
-            row["publication_year"] = None
-            errors.append(str(exc))
-        try:
-            row["copies"] = _parse_copies(cell("copies"))
-        except ValueError as exc:
-            row["copies"] = 0
-            errors.append(str(exc))
-
+        row, errors = _parse_row(raw, idx, line_no, seen_isbns)
         if errors:
             row_errors.append({"row": line_no, "errors": errors})
         else:
@@ -174,6 +143,61 @@ def parse_and_validate(text: str) -> dict:
 
 def _split_semis(value: str) -> list[str]:
     return [part.strip() for part in (value or "").split(";") if part.strip()]
+
+
+def _parse_row(
+    raw: list[str], idx: dict[str, int], line_no: int, seen_isbns: set[str]
+) -> tuple[dict, list[str]]:
+    """Validate one CSV data row.
+
+    Returns ``(row, errors)`` — a row with a non-empty ``errors`` list must
+    not be imported. ``seen_isbns`` is mutated to track in-file duplicates.
+    Extracted from the loop so the cell accessor binds its arguments
+    explicitly (no late-binding closures over loop variables).
+    """
+
+    def cell(name: str) -> str:
+        position = idx[name]
+        return raw[position].strip() if position < len(raw) else ""
+
+    errors: list[str] = []
+    row: dict = {"row": line_no}
+
+    title = cell("title")[:MAX_TITLE_LENGTH]
+    if not title:
+        errors.append("title is required")
+    row["title"] = title
+
+    isbn_10 = isbn_13 = None
+    raw_isbn = normalize_isbn(cell("isbn"))
+    if raw_isbn:
+        try:
+            pair = parse_isbn(raw_isbn)
+            isbn_10, isbn_13 = pair["isbn10"], pair["isbn13"]
+            if isbn_13 in seen_isbns:
+                errors.append(f"duplicate ISBN {raw_isbn} within this file")
+            else:
+                seen_isbns.add(isbn_13)
+        except ISBNError as exc:
+            errors.append(str(exc))
+    row["isbn_10"], row["isbn_13"] = isbn_10, isbn_13
+
+    row["authors"] = [name[:MAX_NAME_LENGTH] for name in _split_semis(cell("author"))]
+    row["publisher"] = cell("publisher")[:MAX_NAME_LENGTH] or None
+    row["categories"] = [name[:MAX_CATEGORY_LENGTH] for name in _split_semis(cell("category"))]
+
+    try:
+        row["publication_year"] = _parse_year(cell("publication_year"))
+    except ValueError as exc:
+        row["publication_year"] = None
+        errors.append(str(exc))
+    try:
+        row["copies"] = _parse_copies(cell("copies"))
+    except ValueError as exc:
+        row["copies"] = 0
+        errors.append(str(exc))
+
+    return row, errors
 
 
 @transaction.atomic
@@ -210,7 +234,7 @@ def run_commit(*, batch_id: int, staff_user) -> ImportBatch:
     leaves a durable FAILED marker on the batch (written outside the rolled-
     back transaction).
     """
-    # Re-validate the stored content first (autocommit -- no writes yet).
+    # Re-validate the stored content first (autocommit — no writes yet).
     batch = ImportBatch.objects.get(pk=batch_id)
     if batch.status == ImportBatch.Status.COMMITTED:
         raise ServiceError("This batch has already been committed.", code="already_committed")
@@ -224,7 +248,9 @@ def run_commit(*, batch_id: int, staff_user) -> ImportBatch:
         with transaction.atomic():
             batch = ImportBatch.objects.select_for_update().get(pk=batch_id)
             if batch.status == ImportBatch.Status.COMMITTED:
-                raise ServiceError("This batch has already been committed.", code="already_committed")
+                raise ServiceError(
+                    "This batch has already been committed.", code="already_committed"
+                )
 
             created = updated = 0
             for row in report["rows"]:
@@ -266,6 +292,19 @@ def run_commit(*, batch_id: int, staff_user) -> ImportBatch:
 
     logger.info(
         "Import batch #%s committed: %s created, %s updated, %s failed rows.",
-        batch.pk, created, updated, len(report["row_errors"]),
+        batch.pk,
+        created,
+        updated,
+        len(report["row_errors"]),
+    )
+    record_audit(
+        action=IMPORT_COMMITTED,
+        actor=staff_user,
+        obj=batch,
+        detail={
+            "created": created,
+            "updated": updated,
+            "failed": len(report["row_errors"]),
+        },
     )
     return batch
