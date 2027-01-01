@@ -36,9 +36,7 @@ def _cache_key(isbn13: str) -> str:
 def _fetch_json(bibkey: str, timeout: int) -> dict:
     """Perform the HTTP GET and return parsed JSON, raising ExternalServiceError
     on any transport/parse problem."""
-    query = urllib.parse.urlencode(
-        {"bibkeys": bibkey, "format": "json", "jscmd": "data"}
-    )
+    query = urllib.parse.urlencode({"bibkeys": bibkey, "format": "json", "jscmd": "data"})
     url = f"{_API_URL}?{query}"
     request = urllib.request.Request(
         url, headers={"Accept": "application/json", "User-Agent": "LibraryCatalog/1.0"}
@@ -52,15 +50,17 @@ def _fetch_json(bibkey: str, timeout: int) -> dict:
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
             logger.warning("Open Library rate limit hit (HTTP 429).")
-            raise ExternalServiceError("Open Library rate limit reached; try again shortly.")
+            raise ExternalServiceError(
+                "Open Library rate limit reached; try again shortly."
+            ) from exc
         logger.warning("Open Library HTTP error: %s", exc.code)
-        raise ExternalServiceError("Open Library is temporarily unavailable.")
+        raise ExternalServiceError("Open Library is temporarily unavailable.") from exc
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
         logger.warning("Open Library request failed: %s", type(exc).__name__)
-        raise ExternalServiceError("Open Library could not be reached.")
+        raise ExternalServiceError("Open Library could not be reached.") from exc
     except Exception as exc:  # noqa: BLE001 - transport layer is untrusted
         logger.warning("Open Library unexpected transport error: %s", type(exc).__name__)
-        raise ExternalServiceError("Open Library could not be reached.")
+        raise ExternalServiceError("Open Library could not be reached.") from exc
 
     if len(body) > _MAX_RESPONSE_BYTES:
         logger.warning("Open Library response exceeded size cap; ignoring.")
@@ -68,9 +68,9 @@ def _fetch_json(bibkey: str, timeout: int) -> dict:
 
     try:
         data = json.loads(body.decode("utf-8", errors="strict"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         logger.warning("Open Library returned malformed JSON.")
-        raise ExternalServiceError("Open Library returned a malformed response.")
+        raise ExternalServiceError("Open Library returned a malformed response.") from exc
 
     if not isinstance(data, dict):
         logger.warning("Open Library JSON was not an object.")
@@ -140,6 +140,21 @@ def lookup_book_by_isbn(raw_isbn: str, *, force_refresh: bool = False) -> dict:
         cache_set(isbn13, result, settings.OPENLIBRARY_NEGATIVE_CACHE_TTL_SECONDS)
         return result
 
+    _apply_record(result, record)
+
+    if result["found"]:
+        cache_set(isbn13, result, settings.OPENLIBRARY_CACHE_TTL_SECONDS)
+    else:
+        cache_set(isbn13, result, settings.OPENLIBRARY_NEGATIVE_CACHE_TTL_SECONDS)
+    return result
+
+
+def _apply_record(result: dict, record: dict) -> None:
+    """Shape an Open Library "data" record into ``result`` (defensively).
+
+    The API response is untrusted: every field is type-checked and
+    length-capped. Mutates ``result`` in place.
+    """
     title = record.get("title")
     result["found"] = isinstance(title, str) and bool(title)
     result["title"] = title[:200] if isinstance(title, str) else ""
@@ -176,12 +191,6 @@ def lookup_book_by_isbn(raw_isbn: str, *, force_refresh: bool = False) -> dict:
                 break
 
     result["openlibrary_edition_id"] = _extract_edition_id(record)
-
-    if result["found"]:
-        cache_set(isbn13, result, settings.OPENLIBRARY_CACHE_TTL_SECONDS)
-    else:
-        cache_set(isbn13, result, settings.OPENLIBRARY_NEGATIVE_CACHE_TTL_SECONDS)
-    return result
 
 
 # Cache access is wrapped so tests can patch a single point and so a broken

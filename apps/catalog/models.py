@@ -71,14 +71,14 @@ class CopyCondition(models.TextChoices):
 class BookQuerySet(models.QuerySet):
     """Query helpers used by list views to keep queries bounded and correct."""
 
-    def live(self) -> "BookQuerySet":
+    def live(self) -> BookQuerySet:
         """Books visible in the public catalog (archives excluded)."""
         return self.filter(is_archived=False)
 
-    def with_related(self) -> "BookQuerySet":
+    def with_related(self) -> BookQuerySet:
         return self.select_related("publisher").prefetch_related("authors", "categories")
 
-    def with_availability(self) -> "BookQuerySet":
+    def with_availability(self) -> BookQuerySet:
         """Annotate copy counts so lists never trigger N+1 queries."""
         return self.annotate(
             available_copies=Count(
@@ -217,7 +217,7 @@ def validate_book_isbns(*, isbn_10: str | None, isbn_13: str | None) -> None:
     Called from the service layer; normalises in place. Raises ValidationError
     with user-safe messages.
     """
-    from apps.catalog.isbn import parse, is_valid_isbn10, is_valid_isbn13
+    from apps.catalog.isbn import is_valid_isbn10, is_valid_isbn13, parse
 
     isbn_10 = normalize_isbn(isbn_10) or None
     isbn_13 = normalize_isbn(isbn_13) or None
@@ -230,9 +230,7 @@ def validate_book_isbns(*, isbn_10: str | None, isbn_13: str | None) -> None:
     if isbn_10 and isbn_13:
         try:
             pair = parse(isbn_10)
-        except Exception:  # pragma: no cover - both already validated above
-            raise ValidationError({"isbn_10": "Invalid ISBN-10."})
+        except Exception as exc:  # pragma: no cover - both already validated above
+            raise ValidationError({"isbn_10": "Invalid ISBN-10."}) from exc
         if pair["isbn13"] != isbn_13:
-            raise ValidationError(
-                "The supplied ISBN-10 and ISBN-13 refer to different ISBNs."
-            )
+            raise ValidationError("The supplied ISBN-10 and ISBN-13 refer to different ISBNs.")
