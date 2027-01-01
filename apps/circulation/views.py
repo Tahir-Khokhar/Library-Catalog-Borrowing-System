@@ -5,7 +5,7 @@ from __future__ import annotations
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Q
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic import DetailView, ListView, TemplateView
 
@@ -72,8 +72,13 @@ class IssueFormView(StaffRequiredMixin, TemplateView):
         form = IssueBookForm(request.POST, book=self.book)
         if not form.is_valid():
             return self.render_to_response(
-                {"book": self.book, "form": form,
-                 "available_copies": self.book.copies.filter(status=CopyStatus.AVAILABLE).count()}
+                {
+                    "book": self.book,
+                    "form": form,
+                    "available_copies": self.book.copies.filter(
+                        status=CopyStatus.AVAILABLE
+                    ).count(),
+                }
             )
         try:
             loan = services.issue_book_copy(
@@ -101,9 +106,8 @@ class ReturnsQueueView(StaffRequiredMixin, ListView):
     paginate_by = 25
 
     def get_queryset(self):
-        queryset = (
-            Loan.objects.filter(returned_at__isnull=True)
-            .select_related("copy__book", "member__user")
+        queryset = Loan.objects.filter(returned_at__isnull=True).select_related(
+            "copy__book", "member__user"
         )
         q = (self.request.GET.get("q") or "").strip()
         if q:
@@ -186,11 +190,9 @@ class ReservationCancelView(LoginRequiredMixin, View):
         profile = profile_for_user(request.user)
         try:
             if request.user.is_staff:
-                reservation = services.cancel_reservation(
-                    reservation_id=pk, staff_user=request.user
-                )
+                services.cancel_reservation(reservation_id=pk, staff_user=request.user)
             elif profile is not None:
-                reservation = services.cancel_reservation(reservation_id=pk, actor_member=profile)
+                services.cancel_reservation(reservation_id=pk, actor_member=profile)
             else:
                 messages.error(request, "Your account has no member profile.")
                 return redirect("home")
@@ -246,3 +248,74 @@ class ReservationsExpireView(StaffRequiredMixin, View):
             else "No reservations were past their pickup deadline.",
         )
         return redirect("reservations-staff")
+
+
+class LoanRenewView(LoginRequiredMixin, View):
+    """POST-only renewal: members renew their own loans; staff may renew any.
+
+    The service enforces every policy rule; ownership is re-checked there
+    (foreign loans raise NotFound, so IDs cannot be probed).
+    """
+
+    def post(self, request, pk, *args, **kwargs):
+        profile = profile_for_user(request.user)
+        try:
+            if request.user.is_staff:
+                loan = services.renew_loan(loan_id=pk, staff_user=request.user)
+            elif profile is not None:
+                loan = services.renew_loan(loan_id=pk, actor_member=profile)
+            else:
+                messages.error(request, "Your account has no member profile.")
+                return redirect("home")
+        except ServiceError as exc:
+            messages.error(request, str(exc))
+            return redirect("my-loans")
+        messages.success(request, f"Loan renewed — new due date {loan.due_on}.")
+        return redirect("my-loans")
+
+
+class ScanView(StaffRequiredMixin, TemplateView):
+    """Scan-desk page: camera scanning where the browser supports it, with a
+    manual barcode entry fallback that always works (offline-friendly)."""
+
+    template_name = "circulation/scan.html"
+
+
+class ScanLookupView(StaffRequiredMixin, View):
+    """Resolve a scanned/typed copy barcode to the correct next action.
+
+    Routing by copy state: available → issue flow, on loan → the loan (for
+    return), reserved → the book page (pickup), other states → a clear
+    message. Unknown barcodes never 500.
+    """
+
+    def post(self, request, *args, **kwargs):
+        from apps.catalog.services import find_copy_by_barcode
+
+        barcode = (request.POST.get("barcode") or "").strip()
+        copy = find_copy_by_barcode(barcode)
+        if copy is None:
+            messages.error(
+                request,
+                f"No copy found for barcode “{barcode[:32]}”. "
+                "Check the label or add the copy first.",
+            )
+            return redirect("scan")
+
+        if copy.status == CopyStatus.AVAILABLE:
+            messages.info(
+                request,
+                f"Copy {copy.barcode} is available — choose the member to issue it to.",
+            )
+            return redirect("issue-form", book_pk=copy.book_id)
+        if copy.status == CopyStatus.ON_LOAN:
+            active = copy.loans.filter(returned_at__isnull=True).first()
+            if active is not None:
+                messages.info(request, f"Copy {copy.barcode} is on loan — ready for return.")
+                return redirect("loan-detail", pk=active.pk)
+        messages.warning(
+            request,
+            f"Copy {copy.barcode} is {copy.get_status_display()} "
+            "— no circulation action available.",
+        )
+        return redirect("book-detail", pk=copy.book_id)

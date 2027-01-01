@@ -1,0 +1,2 @@
+# Production-only dependencies (install on the server, not in CI).
+gunicorn==23.0.0

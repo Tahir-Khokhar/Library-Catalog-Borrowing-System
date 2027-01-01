@@ -1,4 +1,5 @@
-"""Django settings for the Library Catalog & Borrowing System.
+"""
+Django settings for the Library Catalog & Borrowing System.
 
 Configuration philosophy
 ------------------------
@@ -83,6 +84,10 @@ INSTALLED_APPS = [
     "apps.finance",
     "apps.imports",
     "apps.notifications",
+    "apps.analytics",
+    "apps.recommendations",
+    "apps.audit",
+    "apps.assistant",
 ]
 
 MIDDLEWARE = [
@@ -120,34 +125,30 @@ ASGI_APPLICATION = "config.asgi.application"
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
-# SQLite is the local-development default. Set DJANGO_DB_ENGINE=postgres (and
-# the companion variables) to target PostgreSQL in production. See README.
-if env_str("DJANGO_DB_ENGINE").lower() == "postgres":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": env_str("DJANGO_DB_NAME", "library"),
-            "USER": env_str("DJANGO_DB_USER", "library"),
-            "PASSWORD": env_str("DJANGO_DB_PASSWORD"),
-            "HOST": env_str("DJANGO_DB_HOST", "localhost"),
-            "PORT": env_int("DJANGO_DB_PORT", 5432),
-            "CONN_MAX_AGE": env_int("DJANGO_DB_CONN_MAX_AGE", 60),
-        }
+# SQLite is the ONLY supported database backend, by explicit project decision.
+# The busy timeout makes writers wait (instead of failing immediately with
+# "database is locked") when another connection holds the write lock; the
+# serialised-writer model is what provides mutual exclusion for the
+# circulation/finance services on this backend. See docs/ARCHITECTURE.md.
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / env_str("DJANGO_DB_NAME", "db.sqlite3"),
+        "OPTIONS": {
+            "timeout": env_int("DJANGO_DB_TIMEOUT_SECONDS", 20),
+        },
     }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / env_str("DJANGO_DB_NAME", "db.sqlite3"),
-        }
-    }
+}
 
 # ---------------------------------------------------------------------------
 # Authentication
 # ---------------------------------------------------------------------------
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 10},
+    },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -183,7 +184,8 @@ _EMAIL_BACKEND_SHORTHANDS = {
 }
 _EMAIL_BACKEND_RAW = env_str("DJANGO_EMAIL_BACKEND", "console")
 EMAIL_BACKEND = _EMAIL_BACKEND_SHORTHANDS.get(
-    _EMAIL_BACKEND_RAW.lower(), _EMAIL_BACKEND_RAW or "django.core.mail.backends.console.EmailBackend"
+    _EMAIL_BACKEND_RAW.lower(),
+    _EMAIL_BACKEND_RAW or "django.core.mail.backends.console.EmailBackend",
 )
 EMAIL_HOST = env_str("DJANGO_EMAIL_HOST", "localhost")
 EMAIL_PORT = env_int("DJANGO_EMAIL_PORT", 25)
@@ -222,6 +224,26 @@ OPENLIBRARY_NEGATIVE_CACHE_TTL_SECONDS = env_int("OPENLIBRARY_NEGATIVE_CACHE_TTL
 # CSV import limits (see apps/imports/services.py)
 IMPORT_MAX_FILE_BYTES = env_int("IMPORT_MAX_FILE_BYTES", 2 * 1024 * 1024)
 IMPORT_MAX_ROWS = env_int("IMPORT_MAX_ROWS", 1000)
+
+# Notifications (see apps/notifications/services.py). The sweep itself runs via
+# the cron-friendly `python manage.py send_notifications` command.
+NOTIFICATION_MAX_ATTEMPTS = env_int("NOTIFICATION_MAX_ATTEMPTS", 3)
+NOTIFICATION_REMINDER_DAYS_AHEAD = env_int("NOTIFICATION_REMINDER_DAYS_AHEAD", 2)
+NOTIFICATION_DEADLINE_REMINDER_HOURS = env_int("NOTIFICATION_DEADLINE_REMINDER_HOURS", 24)
+NOTIFICATION_SWEEP_BATCH_LIMIT = env_int("NOTIFICATION_SWEEP_BATCH_LIMIT", 500)
+
+# Z.ai GLM API (see apps/assistant/glm.py). Without ZAI_API_KEY every AI
+# feature degrades gracefully: the assistant page shows a "not configured"
+# state and natural-language search falls back to the rule-based parser.
+ZAI_API_KEY = env_str("ZAI_API_KEY")
+ZAI_API_BASE = env_str("ZAI_API_BASE", "https://api.z.ai/api/paas/v4")
+ZAI_MODEL = env_str("ZAI_MODEL", "glm-5.3-flash")
+ZAI_TIMEOUT_SECONDS = env_int("ZAI_TIMEOUT_SECONDS", 20)
+ZAI_MAX_OUTPUT_TOKENS = env_int("ZAI_MAX_OUTPUT_TOKENS", 700)
+# Per-user rolling-window limits for AI chat (server-side, cache-based).
+AI_CHAT_REQUESTS_PER_HOUR = env_int("AI_CHAT_REQUESTS_PER_HOUR", 20)
+AI_CHAT_MAX_MESSAGE_CHARS = env_int("AI_CHAT_MAX_MESSAGE_CHARS", 1000)
+AI_CHAT_HISTORY_TURNS = env_int("AI_CHAT_HISTORY_TURNS", 8)
 
 # ---------------------------------------------------------------------------
 # Security headers & cookie policy
