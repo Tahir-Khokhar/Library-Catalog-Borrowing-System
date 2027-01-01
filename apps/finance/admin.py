@@ -13,10 +13,23 @@ from apps.finance.models import Fine, LibraryPolicy, Payment
 @admin.register(LibraryPolicy)
 class LibraryPolicyAdmin(admin.ModelAdmin):
     list_display = [
-        "name", "is_active", "loan_days", "grace_days", "fine_per_day",
-        "currency", "max_active_loans", "reservation_hold_days",
+        "name",
+        "is_active",
+        "loan_days",
+        "grace_days",
+        "fine_per_day",
+        "currency",
+        "max_active_loans",
+        "reservation_hold_days",
     ]
-    list_editable = ["loan_days", "grace_days", "fine_per_day", "currency", "max_active_loans", "reservation_hold_days"]
+    list_editable = [
+        "loan_days",
+        "grace_days",
+        "fine_per_day",
+        "currency",
+        "max_active_loans",
+        "reservation_hold_days",
+    ]
 
     def save_model(self, request, obj, form, change):
         """Activating one policy deactivates others (single-active invariant)."""
@@ -29,7 +42,11 @@ class LibraryPolicyAdmin(admin.ModelAdmin):
 class FineAdmin(admin.ModelAdmin):
     list_display = ["id", "loan", "member", "amount", "status", "assessed_at"]
     list_filter = ["status"]
-    search_fields = ["loan__member__card_number", "loan__member__user__username", "loan__copy__book__title"]
+    search_fields = [
+        "loan__member__card_number",
+        "loan__member__user__username",
+        "loan__copy__book__title",
+    ]
     readonly_fields = ["created_at", "updated_at"]
 
     def get_actions(self, request):
@@ -68,7 +85,16 @@ class FineAdmin(admin.ModelAdmin):
 class PaymentAdmin(admin.ModelAdmin):
     """Read-only ledger view. No add/change/delete, ever."""
 
-    list_display = ["id", "fine", "amount", "method", "is_reversal", "reverses", "recorded_by", "created_at"]
+    list_display = [
+        "id",
+        "fine",
+        "amount",
+        "method",
+        "is_reversal",
+        "reverses",
+        "recorded_by",
+        "created_at",
+    ]
     list_filter = ["method", "is_reversal"]
     search_fields = ["reference", "fine__loan__member__card_number"]
     readonly_fields = [f.name for f in Payment._meta.fields]
