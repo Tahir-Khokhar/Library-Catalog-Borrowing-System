@@ -23,6 +23,7 @@ db.sqlite3-wal
 db.sqlite3-shm
 /staticfiles/
 /media/
+/backups/
 
 # --- Testing / coverage ---------------------------------------------------
 .coverage
