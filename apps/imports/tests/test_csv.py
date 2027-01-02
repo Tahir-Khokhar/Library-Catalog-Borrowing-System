@@ -73,13 +73,13 @@ class ValidationTests(TestCase):
         self.assertIn("duplicate", report["row_errors"][0]["errors"][0])
 
     def test_blank_rows_skipped(self):
-        text = csv_bytes("", f"Book,{valid_isbn13()},A,,", "").decode()
+        text = csv_bytes("", f"Book,{valid_isbn13()},A,,,", "").decode()
         report = services.parse_and_validate(text)
         self.assertEqual(report["skipped_rows"], 2)
         self.assertEqual(len(report["rows"]), 1)
 
     def test_row_count_limit_fatal(self):
-        rows = "\n".join(f"Book {i},,A,," for i in range(1001))
+        rows = "\n".join(f"Book {i},,A,,," for i in range(1001))
         text = "title,isbn,author,publisher,category,publication_year,copies\n" + rows + "\n"
         with self.assertRaises(ServiceError) as ctx:
             services.parse_and_validate(text)
@@ -88,7 +88,7 @@ class ValidationTests(TestCase):
 
 class EncodingAndSizeTests(TestCase):
     def test_non_utf8_rejected(self):
-        latin1 = csv_bytes(f"Buch über Titel,{valid_isbn13()},A,,").decode().encode("latin-1")
+        latin1 = csv_bytes(f"Buch über Titel,{valid_isbn13()},A,,,").decode().encode("latin-1")
         with self.assertRaises(ServiceError) as ctx:
             services._decode_upload(FakeUpload("books.csv", latin1))
         self.assertIn("UTF-8", str(ctx.exception))
@@ -100,12 +100,12 @@ class EncodingAndSizeTests(TestCase):
                 services._decode_upload(FakeUpload("books.csv", big))
 
     def test_binary_content_rejected(self):
-        binary = csv_bytes("Book,,,,,") + b"\x00\x01\x02"
+        binary = csv_bytes("Book,,,,,,") + b"\x00\x01\x02"
         with self.assertRaises(ServiceError):
             services._decode_upload(FakeUpload("books.csv", binary))
 
     def test_utf8_bom_tolerated(self):
-        text = csv_bytes(f"Book,{valid_isbn13()},A,,").decode()
+        text = csv_bytes(f"Book,{valid_isbn13()},A,,,").decode()
         upload = FakeUpload("books.csv", b"\xef\xbb\xbf" + text.encode("utf-8"))
         decoded = services._decode_upload(upload)
         self.assertTrue(decoded.startswith("title"))
@@ -145,7 +145,7 @@ class PreviewCommitTests(TestCase):
     def test_commit_rolls_back_on_fatal_failure(self):
         """A fatal failure during the commit stage must leave no half-imported
         data and mark the batch FAILED."""
-        upload = self._upload(csv_bytes(f"Valid One,{valid_isbn13()},A,,"))
+        upload = self._upload(csv_bytes(f"Valid One,{valid_isbn13()},A,,,"))
         batch = services.run_preview(uploaded_file=upload, staff_user=None)
         with (
             patch("apps.imports.services.parse_and_validate", side_effect=ServiceError("boom")),
@@ -172,7 +172,7 @@ class PreviewCommitTests(TestCase):
         self.assertEqual(len(batch.summary["row_errors"]), 1)
 
     def test_double_commit_rejected(self):
-        upload = self._upload(csv_bytes(f"Once Book,{valid_isbn13()},A,,"))
+        upload = self._upload(csv_bytes(f"Once Book,{valid_isbn13()},A,,,"))
         batch = services.run_preview(uploaded_file=upload, staff_user=None)
         services.run_commit(batch_id=batch.pk, staff_user=None)
         with self.assertRaises(ServiceError):
@@ -205,6 +205,6 @@ class ImportViewTests(TestCase):
     def test_non_csv_extension_rejected(self):
         staff_user = make_staff_user()
         self.client.force_login(staff_user)
-        upload = FakeUpload("books.txt", csv_bytes("Book,,,,,"))
+        upload = FakeUpload("books.txt", csv_bytes("Book,,,,,,"))
         response = self.client.post(reverse("import-home"), data={"file": upload}, follow=True)
         self.assertContains(response, ".csv")

@@ -288,7 +288,7 @@ class BookLookupView(PermissionRequiredMixin, FormView):
                 self.template_name,
                 {"lookup_form": BookLookupForm(), "book_form": form, "is_create": True},
             )
-        messages.success(request, f“{book.title}” was added to the catalog.")
+        messages.success(request, f"“{book.title}” was added to the catalog.")
         return redirect("book-detail", pk=book.pk)
 
 
@@ -385,10 +385,10 @@ class BookArchiveView(StaffRequiredMixin, View):
         book = get_object_or_404(Book, pk=pk)
         if book.is_archived:
             services.restore_book(book, actor=request.user)
-            messages.success(request, f“{book.title}” was restored to the catalog.")
+            messages.success(request, f"“{book.title}” was restored to the catalog.")
             return redirect("book-detail", pk=book.pk)
         services.archive_book(book, actor=request.user)
-        messages.success(request, f“{book.title}” was archived and hidden from the catalog.")
+        messages.success(request, f"“{book.title}” was archived and hidden from the catalog.")
         return redirect("book-detail", pk=book.pk)
 
 

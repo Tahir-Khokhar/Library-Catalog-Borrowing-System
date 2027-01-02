@@ -14,6 +14,7 @@ from tests.helpers import (
     backdate_loan,
     get_policy,
     make_loan,
+    make_member,
     make_staff_user,
 )
 
@@ -152,6 +153,98 @@ class PaymentTests(TestCase):
         self.assertFalse(created2)
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(fine.payments.filter(is_reversal=False).count(), 1)
+
+    def test_simultaneous_duplicate_token_submit_returns_original(self):
+        """Regression (external review): the pre-lock token check races for
+        truly simultaneous submissions. Simulate the loser by mocking the
+        INSERT to raise the unique-constraint IntegrityError after the
+        winner's row exists — the loser must return the winner's payment
+        idempotently, not surface a 500.
+        """
+        import uuid
+        from unittest.mock import patch
+
+        from django.db import IntegrityError
+
+        fine, staff = self._fined_loan()
+        token = uuid.uuid4()
+        winner, created = services.record_fine_payment(
+            fine=fine,
+            amount=Decimal("1.00"),
+            method="cash",
+            staff_user=staff,
+            submission_token=token,
+        )
+        self.assertTrue(created)
+
+        def racing_create(**kwargs):
+            raise IntegrityError("UNIQUE constraint failed: finance_payment.submission_token")
+
+        with patch("apps.finance.services.Payment.objects.create", side_effect=racing_create):
+            loser, created2 = services.record_fine_payment(
+                fine=fine,
+                amount=Decimal("1.00"),
+                method="cash",
+                staff_user=staff,
+                submission_token=token,
+            )
+        self.assertFalse(created2)
+        self.assertEqual(loser.pk, winner.pk)
+        # Exactly one charge stands.
+        self.assertEqual(fine.payments.filter(is_reversal=False).count(), 1)
+
+    def test_assessment_race_falls_back_to_existing_fine(self):
+        """Regression (external review): two concurrent assessments of one
+        loan — the loser of the OneToOne create race must adopt the winner's
+        fine and continue into the update path, not raise IntegrityError.
+        """
+        from unittest.mock import patch
+
+        from django.db import IntegrityError
+
+        loan = make_loan()
+        backdate_loan(loan, issued_days_ago=30, due_days_ago=5)
+        staff = make_staff_user()
+        winner = services.assess_fine_for_loan(loan=loan, assessed_by=staff)
+
+        def racing_create(**kwargs):
+            raise IntegrityError("UNIQUE constraint failed: finance_fine.loan_id")
+
+        with patch("apps.finance.services.Fine.objects.create", side_effect=racing_create):
+            loser = services.assess_fine_for_loan(loan=loan, assessed_by=staff)
+        self.assertEqual(loser.pk, winner.pk)
+        self.assertEqual(Fine.objects.filter(loan=loan).count(), 1)
+
+    def test_member_outstanding_total_matches_per_fine_derivation(self):
+        """The single-query aggregate must agree with the per-fine derived
+        balances (including reversals, partial payments and voided fines)."""
+        member = make_member()
+        loan1 = make_loan(member=member)
+        backdate_loan(loan1, issued_days_ago=30, due_days_ago=10)
+        fine1 = services.assess_fine_for_loan(loan=loan1)
+        services.record_fine_payment(
+            fine=fine1, amount="1.00", method="cash", staff_user=make_staff_user()
+        )
+
+        loan2 = make_loan(member=member)
+        backdate_loan(loan2, issued_days_ago=30, due_days_ago=8)
+        fine2 = services.assess_fine_for_loan(loan=loan2)  # fully outstanding
+
+        loan3 = make_loan(member=member)
+        backdate_loan(loan3, issued_days_ago=30, due_days_ago=6)
+        fine3 = services.assess_fine_for_loan(loan=loan3)
+        services.void_fine(fine=fine3, reason="test void", staff_user=make_staff_user())
+
+        # refresh: void_fine mutated a freshly fetched row, not this instance
+        for fine in (fine1, fine2, fine3):
+            fine.refresh_from_db()
+        expected = (
+            fine1.outstanding_amount() + fine2.outstanding_amount() + fine3.outstanding_amount()
+        )
+        self.assertEqual(services.member_outstanding_total(member), expected)
+
+    def test_member_outstanding_total_is_zero_without_fines(self):
+        self.assertEqual(services.member_outstanding_total(make_member()), Decimal("0"))
 
     def test_concurrent_payment_amounts_cannot_overpay(self):
         """Sequential double-post attempts through the service must refuse the
